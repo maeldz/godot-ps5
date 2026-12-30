@@ -2,8 +2,8 @@
 
 Godot 4.7.2 for PS5 homebrew. It sets out to be the most complete community port of Godot to the PS5:
 the whole engine a game needs, 2D and 3D, built reproducibly from pinned sources, with the tools to ship a
-Godot game as its own app on the home screen. It runs a complete 3D game, [Rage Machines](#rage-machines),
-on a PS5.
+Godot game as its own app on the home screen. Its showcase is [Godot's Playground](#godots-playground), a
+small 3D game that puts every DualSense feature the port reaches to use.
 
 > **Homebrew only.** This runs on a jailbroken PS5 you own, through the community payload SDK. It is not
 > affiliated with or endorsed by Sony Interactive Entertainment, and no Sony SDK, firmware or proprietary
@@ -11,7 +11,7 @@ on a PS5.
 > console port (W4 Consoles, now with the Godot Foundation).
 
 <p>
-<img src="docs/screenshots/rage-machines-home.jpg" width="49%"> <img src="docs/screenshots/rage-machines-garage.jpg" width="49%">
+<img src="docs/screenshots/playground-title.jpg" width="49%"> <img src="docs/screenshots/playground-statue.jpg" width="49%">
 </p>
 
 ## What it adds
@@ -38,9 +38,19 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 - **`addons/ps5_keyboard`**: cross on a focused `LineEdit` opens the system keyboard, with an on-screen
   keyboard of its own as the fallback.
 - **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio, the DualSense and the keyboard.
+- **`samples/godots-playground`**: *Godot's Playground*, a small island where the Godot robot runs, jumps,
+  hovers and punches crates for gears, with one station for each thing the DualSense does: an R2 spring that
+  stiffens as you wind it, footsteps that rumble differently on sand, planks, metal and ice, a tilt maze on
+  the motion sensors, a balloon you blow up through the microphone, a radio that plays from the controller's
+  speaker (touchpad click for the next tune), a chalkboard you draw on with the touchpad, light-bar tiles that
+  play notes, and a sign you write your name on with the system keyboard. The island is made in code; its
+  static part is lightmapped (`tools/bake.sh` exports it to `level/island.tscn` and has the editor bake it), and
+  its metal surfaces, effects and a few sounds come from the [TPS demo](https://github.com/godotengine/tps-demo)
+  (`tps/`, CC-BY 3.0). The music and the other sounds are synthesized by `tools/make_audio.gd`.
+  `tools/test_play.tscn` checks the gameplay headless.
 
 <p>
-<img src="docs/screenshots/hello-3d.jpg" width="49%"> <img src="docs/screenshots/hello-3d-keyboard.jpg" width="49%">
+<img src="docs/screenshots/playground-metal.jpg" width="49%"> <img src="docs/screenshots/playground-maze.jpg" width="49%">
 </p>
 
 ## Status
@@ -48,13 +58,13 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | | |
 |---|---|
 | Renderer | Compatibility (GLES3) only. Forward+ / Mobile need Vulkan, which is not available here. |
-| 3D, 3D physics | working (a full 3D game with physics vehicles, see below) |
+| 3D, 3D physics | working (see [Godot's Playground](#godots-playground)) |
 | Audio | AudioOut driver of the port, Ogg Vorbis music |
 | Input | DualSense: buttons, sticks, triggers, rumble, light bar, adaptive triggers (modes 0-3), touchpad, accelerometer, gyroscope, speaker and microphone. No HD haptics yet. |
 | Text | fallback text server (no complex scripts like Arabic or Indic) |
 | Network | WebSocket and mbedTLS are built in. HTTPS to a server is not yet confirmed on hardware. |
 | Not available | trophies, PSN, system save data, suspend / resume, HDR, video, C# |
-| Performance | depends on draw calls; turn shadows off. Rage Machines does not hold 60 fps on every map. |
+| Performance | depends on draw calls and shadows; keep both in check for 60 fps. |
 
 ## Native features
 
@@ -113,10 +123,12 @@ You need Docker (amd64 emulation works on Apple Silicon) and about 10 GB of disk
 bash run.sh
 
 # An app for your game: put MyGame.pck in games/ (or add it later with tools/make_exfat_image.sh).
-TITLE_ID=PPSA90001 CONTENT_TAIL=MYGAME0000000001 TITLE_NAME="My Game" BUNDLED_PCK=MyGame.pck bash run.sh
+TITLE_ID=PPSA90001 CONTENT_TAIL=MYGAME0000000001 BUNDLED_PCK=MyGame.pck bash run.sh
 ```
 
 The app is in `out/<TITLE_ID>.zip`. `TITLE_ID` is `PPSA` and 5 digits, and `CONTENT_TAIL` has 16 characters.
+The name on the home screen is the project's own (`application/config/name`, read from the pack);
+`TITLE_NAME="..."` sets another.
 `BUILD_JOBS`, `BUILD_CPUS` and `BUILD_MEMORY` cap the build (default 4 / 4 / 6g).
 
 What `build.sh` does:
@@ -159,11 +171,19 @@ python3 tools/prospero_upload.py <console-ip> build/MyGame.exfat /data/homebrew/
 `prospero_upload.py` talks to [ProsperoMgr](https://github.com/notmaj0r/ProsperoMgr) on port 7070. FTP or
 any other file manager works too.
 
-## Rage Machines
+## Godot's Playground
 
-The screenshots at the top are from **Rage Machines**, a Godot remake of a 2012-2013 3D robot arena
-shooter. On the PS5 it runs as its own app through this build, with a pad-first interface, the DualSense
-HUD and the on-screen keyboard. They are captures of the PS5 build's interface, taken on a desktop.
+The screenshots at the top are from **Godot's Playground** (`samples/godots-playground`), which runs as its
+own app through this build. The Godot robot explores a small island, finds gears and tries one station per
+DualSense feature: adaptive triggers, rumble by surface, motion sensors, touchpad, microphone, speaker, light
+bar and the system keyboard. The island is lightmapped, with materials, effects and sounds from the Godot
+TPS demo. The pictures are taken on a desktop with `tools/shots.tscn`.
+
+```sh
+cd samples/godots-playground
+godot --headless --export-pack PS5 "$PWD/../../games/godots-playground.pck"
+cd ../.. && TITLE_ID=PPSA99863 CONTENT_TAIL=GODOTPLAYGRND001 BUNDLED_PCK=godots-playground.pck bash run.sh
+```
 
 ## Credits
 

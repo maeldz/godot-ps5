@@ -31,11 +31,17 @@ from the people and projects below. Thank you.
 - **[ProsperoMgr](https://github.com/notmaj0r/ProsperoMgr)** by notmaj0r: the file API `tools/prospero_upload.py`
   uses.
 
+## Sample assets
+
+- **[Godot TPS demo](https://github.com/godotengine/tps-demo)**: the tile materials, effect textures and
+  sounds in `samples/godots-playground/tps/`, © 2018 Juan Linietsky, Fernando Miguel Calabró, CC-BY 3.0
+  (some of the level's materials were provided by GameTextures.com).
+- **Godot logo**: Andrea Calabró, CC BY 4.0 (`samples/godots-playground/ps5_art/`).
+
 ## This repository
 
-- The commits on `port/` after the import, the build script, tools, `addons/ps5_keyboard` and `samples/hello-3d`: maeldz,
-  while bringing Rage Machines to the PS5.
-- Rage Machines screenshots: © maeldz.
+- The commits on `port/` after the import, the build script, tools, `addons/ps5_keyboard`, `samples/hello-3d` and
+  `samples/godots-playground`: maeldz.
 
 ## Licences
 
