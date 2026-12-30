@@ -144,6 +144,9 @@ func _run() -> void:
 	await _check_https()
 	_step("jolt")
 	await _check_jolt()
+	if Engine.has_singleton("PS5"):
+		_step("triggers")
+		_check_trigger_modes()
 	var bad := _results.filter(func(r): return not r[0]).size()
 	_line("DONE %d passed, %d failed" % [_results.size() - bad, bad])
 	_list.append_text("\n[b]%d passed, %d failed[/b]\n" % [_results.size() - bad, bad])
@@ -404,6 +407,28 @@ func _check_https() -> void:
 	var res: Array = await http.request_completed
 	_report(res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200, "mbedtls https",
 			"godotengine.org: result %d, HTTP %d, %d bytes" % [res[0], res[1], (res[3] as PackedByteArray).size()])
+
+
+# The adaptive trigger modes, each set on R2 with parameters in range (the system answers 0 when it takes one).
+func _check_trigger_modes() -> void:
+	var ps5 = Engine.get_singleton("PS5")
+	var modes := [
+		[1, "feedback", [3, 6]],
+		[2, "weapon", [3, 6, 8]],
+		[3, "vibration", [3, 6, 40]],
+		[4, "multi-position feedback", [0, 1, 2, 3, 4, 5, 6, 7, 8, 8]],
+		[5, "slope feedback", [1, 8, 1, 8]],
+		[6, "multi-position vibration", [40, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8]],
+	]
+	for m in modes:
+		var rc: int = ps5.trigger_effect(ps5.TRIGGER_R2, m[0], PackedByteArray(m[2]))
+		if m[0] >= 4 and rc == 0x80920001 - 0x100000000:
+			# Known: the system refuses the multi-position and slope modes to homebrew (README).
+			_line("NOTE trigger mode %d: %s refused by the system (0x80920001)" % [m[0], m[1]])
+			_list.append_text("[color=#e8c46a]NOTE[/color]  trigger mode %d  [color=#9aa6b5]%s: refused by the system[/color]\n" % [m[0], m[1]])
+			continue
+		_report(rc == 0, "trigger mode %d" % m[0], "%s: 0x%08x" % [m[1], rc & 0xffffffff])
+	ps5.trigger_off(ps5.TRIGGER_R2)
 
 
 # Haptics, by hand: on the PS5 the "Haptics" bus drives the DualSense's two actuators (left channel the left

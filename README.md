@@ -41,8 +41,8 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
   `gles3-stderr.log`, with the anchor address that maps them to the linked ELF.
 - **System events**: the PS button menu (or any system UI) over the game sends
   `NOTIFICATION_APPLICATION_FOCUS_OUT`, and `FOCUS_IN` once it closes, as a desktop window losing focus
-  does: pause there. The system's resume event sends `NOTIFICATION_APPLICATION_RESUMED` (not yet seen on
-  hardware); other events are logged as `SYSTEM_EVENT`.
+  does: pause there. Opening another game closes this one (the PS5 keeps no game suspended in the
+  background), so a game gets no resume; other system events are logged as `SYSTEM_EVENT`.
 - **Release engine** (`template_release`, no engine debug checks) by default. `GODOT_TARGET=template_debug`
   builds the debug engine.
 - **Clean boot**: the system splash (your `pic1`) stays up until Godot's first frame, and the boot frame is
@@ -86,7 +86,7 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | Text | full text server: HarfBuzz shaping, bidi, ICU (Arabic, Hebrew, Indic scripts) |
 | Network | HTTPS (`HTTPRequest`, mbedTLS), WebSocket and ENet, confirmed on hardware |
 | Video | Theora (`.ogv`) through `VideoStreamPlayer` |
-| System | focus out / in under the system UI, confirmed on hardware; resume after a suspend not yet seen |
+| System | focus out / in under the system UI, confirmed on hardware |
 | Not available | trophies, PSN, system save data, HDR output, C# |
 | Performance | depends on draw calls and shadows; keep both in check for 60 fps. |
 
@@ -98,7 +98,7 @@ Through Godot's own APIs, so the same code runs on other platforms:
 |---|---|
 | System keyboard (`sceImeDialog`) | `LineEdit` / `TextEdit` open it when editing starts (`LineEdit.edit()`, or cross with the addon). Done types the text into the field and submits a `LineEdit`; cancel leaves it unchanged. `DisplayServer.has_feature(FEATURE_VIRTUAL_KEYBOARD)` turns false if the system refuses the dialog. |
 | Rumble | `Input.start_joy_vibration(0, weak, strong, duration)` |
-| Adaptive triggers | `PS5.trigger_feedback(PS5.TRIGGER_L2, position, strength)`, `trigger_weapon`, `trigger_vibration`, `trigger_off`. The console refuses the multi-position and slope modes; `trigger_slope` and `trigger_feedback_zones` approximate them with feedback. |
+| Adaptive triggers | `PS5.trigger_feedback(PS5.TRIGGER_L2, position, strength)`, `trigger_weapon`, `trigger_vibration`, `trigger_off`. `PS5.trigger_effect(trigger, mode, params)` sets any mode with its raw parameter bytes and returns the system's status. The console refuses the multi-position and slope modes (4, 5 and 6, `0x80920001`, whatever SDK version the app reports); `trigger_slope` and `trigger_feedback_zones` approximate them with feedback. |
 | Touchpad | `PS5.get_touchpad()`: up to two fingers, `{"id", "position"}` with positions 0-1; the click is `JOY_BUTTON_TOUCHPAD` |
 | Pad speaker | Anything on the `PadSpeaker` bus plays from the DualSense. The engine creates that bus if the project has none, mutes it on the TV and captures it for the pad. |
 | HD haptics | Anything on the `Haptics` bus drives the DualSense's two actuators: the left channel the left one, the right channel the right one (a low sine is a heavy thud, a higher one a light buzz, short bursts a texture). The engine creates the bus as it does `PadSpeaker`. While the bus plays the pad is in its haptics mode, and `Input.start_joy_vibration` has no effect; 0.3 s after it falls silent the pad is back on the classic motors. |
@@ -125,10 +125,9 @@ system save data (`sceSaveData`) is not available: the save data service refuses
 
 These are the steps towards a complete port. Each item lands once it works on hardware.
 
-- [ ] The multi-position adaptive trigger modes (4 and 5), which the console refuses.
+- [ ] The multi-position and slope trigger modes (4, 5, 6): the console refuses them to homebrew.
 - [ ] Native system save data: the service refuses homebrew processes ([docs/savedata.md](docs/savedata.md)).
 - [ ] Performance: profile the GLES3 path and batch draw calls; a performance guide for 3D games.
-- [ ] Resume after a suspend: confirm `NOTIFICATION_APPLICATION_RESUMED` on hardware.
 - [ ] CI: the build in GitHub Actions with release artifacts, as tmp_lap does.
 
 Contributions and hardware reports are welcome: please open an issue with the console firmware, the log

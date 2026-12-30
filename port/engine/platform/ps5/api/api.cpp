@@ -23,6 +23,7 @@ void PS5::_bind_methods() {
     ClassDB::bind_method(D_METHOD("trigger_vibration", "trigger", "position", "amplitude", "frequency"), &PS5::trigger_vibration);
     ClassDB::bind_method(D_METHOD("trigger_slope", "trigger", "start", "end", "start_strength", "end_strength"), &PS5::trigger_slope);
     ClassDB::bind_method(D_METHOD("trigger_feedback_zones", "trigger", "strengths"), &PS5::trigger_feedback_zones);
+    ClassDB::bind_method(D_METHOD("trigger_effect", "trigger", "mode", "params"), &PS5::trigger_effect);
 }
 
 String PS5::get_user_name() const { return ps5_native::user_name(); }
@@ -98,6 +99,16 @@ bool PS5::trigger_feedback_zones(int p_trigger, const PackedByteArray &p_strengt
     }
     if (first < 0) return trigger_off(p_trigger);
     return set_trigger(p_trigger, MODE_FEEDBACK, { first, (sum + n / 2) / n });
+}
+
+int PS5::trigger_effect(int p_trigger, int p_mode, const PackedByteArray &p_params) {
+    ERR_FAIL_COND_V_MSG(p_trigger != 0 && p_trigger != 1, -1, "trigger is PS5.TRIGGER_L2 or PS5.TRIGGER_R2.");
+    ps5_pad::Bridge *pad = ps5_pad::Bridge::active();
+    if (!pad) return -1;
+    uint8_t data[48] = {};
+    const int n = MIN(int(p_params.size()), 48);
+    for (int i = 0; i < n; ++i) data[i] = p_params[i];
+    return pad->set_trigger_effect(p_trigger, p_mode, data, n);
 }
 
 void register_ps5_api() {

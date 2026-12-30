@@ -54,6 +54,19 @@ def read_log(host, path):
     return raw.decode(errors="replace") if status == 200 else ""
 
 
+def log_stamp(host, path):
+    """The log's size and modification time, from the folder listing ("" when it is not there)."""
+    folder, name = os.path.split(path)
+    status, raw = api(host, "GET", "/api/ftp/list?path=" + urllib.parse.quote(folder))
+    try:
+        for e in json.loads(raw).get("entries", []) if status == 200 else []:
+            if e.get("name") == name:
+                return "%s %s" % (e.get("modified"), e.get("size"))
+    except ValueError:
+        pass
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="192.168.0.181")
@@ -74,16 +87,8 @@ def main():
         # ShadowMount+ remounts the image it sees change; give it a moment before launching.
         time.sleep(8)
 
-    old = ""
-    if a.log:
-        # Empty the log first, so a run that writes the same text as the last one is still seen.
-        req = urllib.request.Request("http://%s:7070/api/ftp/upload?overwrite=1&path=%s" % (a.host, urllib.parse.quote(a.log)),
-                                     data=b"", method="POST", headers={"Content-Type": "application/octet-stream"})
-        try:
-            urllib.request.urlopen(req, timeout=30).read()
-        except urllib.error.URLError as e:
-            print("could not empty the log:", e)
-            old = read_log(a.host, a.log)
+    # A run that writes the same text as the last one is still seen: the log's modification time changes.
+    old = log_stamp(a.host, a.log) if a.log else ""
     # Right after an upload the image is still being remounted and the launch is refused for a while.
     for attempt in range(20):
         status, raw = api(a.host, "POST", "/api/titles/launch", {"title_id": a.title})
@@ -100,9 +105,10 @@ def main():
     text = ""
     while time.time() - start < a.timeout:
         time.sleep(3)
-        text = read_log(a.host, a.log)
-        if text != old and a.until in text:
-            break
+        if log_stamp(a.host, a.log) != old:
+            text = read_log(a.host, a.log)
+            if a.until in text:
+                break
         if not running(a.host) and time.time() - start > 15:
             print("title is no longer running (crash?)")
             break
