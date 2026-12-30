@@ -18,6 +18,7 @@ var _crates: Array[RigidBody3D] = []
 var _beep: AudioStreamPlayer
 var _yaw := 0.0
 var _gyro := false
+var _probe := ""
 var _ps5: Object = Engine.get_singleton("PS5") if Engine.has_singleton("PS5") else null
 
 
@@ -162,6 +163,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_drop_crate()
 	elif event.button_index == JOY_BUTTON_X:
 		_beep.play()
+	elif event.button_index == JOY_BUTTON_LEFT_SHOULDER and _ps5:
+		_probe = _ps5.savedata_probe() # experimental: system save data
 	elif event.button_index == JOY_BUTTON_Y:
 		_gyro = not _gyro
 		Input.set_joy_motion_sensors_enabled(0, _gyro)
@@ -210,4 +213,4 @@ func _process(_delta: float) -> void:
 		Engine.get_version_info().string, Engine.get_frames_per_second(), _crates.size(),
 		("  /  signed in: %s" % _ps5.get_user_name()) if _ps5 else "",
 		"on" if _gyro else "off",
-		("\nHello, %s!" % _name.text) if _name.text != "" else ""]
+		("\nHello, %s!" % _name.text) if _name.text != "" else ""] + ("\n" + _probe if _probe != "" else "")

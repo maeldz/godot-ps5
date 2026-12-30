@@ -9,6 +9,7 @@ namespace ps5_native {
 int initial_user();      // -1 when no user is signed in
 String user_name();      // the initial user's name, empty when unknown
 bool notify(const String &p_message); // a system toast; false when it could not be queued
+String savedata_probe(); // experimental: tries the system save data, returns the log
 
 // The system keyboard, one dialog at a time.
 class Ime {

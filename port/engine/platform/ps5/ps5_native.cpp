@@ -7,6 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstddef>
+#include <cstdarg>
+#include <ctime>
+#include <string>
 
 extern "C" {
 int sceUserServiceInitialize(const void *);
@@ -41,6 +44,7 @@ struct Ps5ImeDialogResult {
     int32_t end_status; // 0 OK, 1 canceled, 2 aborted
     uint8_t reserved[12];
 };
+int sceSysmoduleLoadModule(uint16_t id);
 int sceImeDialogInit(const Ps5ImeDialogParam *, void *extended);
 int sceImeDialogGetStatus();
 int sceImeDialogGetResult(Ps5ImeDialogResult *);
@@ -105,8 +109,26 @@ static void copy_utf16(const String &p_text, char16_t *p_out, size_t p_capacity)
     p_out[n] = 0;
 }
 
+// A title gets only its standard modules at start-up: libSceImeDialog is loaded by id before the
+// first call, or its imports stay at address 0 (as found by ProsperoWeb and the Stremio PS5 port).
+static bool load_ime_module() {
+    static int rc = 1;
+    if (rc == 1) {
+        rc = sceSysmoduleLoadModule(0x0096);
+        std::fprintf(stderr, "[GodotPS5] IME_MODULE status=0x%08x\n", unsigned(rc));
+        std::fflush(stderr);
+    }
+    return rc == 0;
+}
+
 bool Ime::open(const String &p_text, Type p_type, int p_max_length, const String &p_title) {
     if (open_) close();
+    if (!load_ime_module()) {
+        usable_ = false;
+        return false;
+    }
+    const int stale = sceImeDialogGetStatus();
+    if (stale != 0) sceImeDialogTerm(); // one dialog at a time
     const int user = initial_user();
     if (user < 0) return false;
     const int max_length = (p_max_length > 0 && p_max_length < 2048) ? p_max_length : 2048;
@@ -127,8 +149,11 @@ bool Ime::open(const String &p_text, Type p_type, int p_max_length, const String
     param.horizontal_alignment = 1; // centre
     param.vertical_alignment = 1;
     param.title = title_[0] ? title_ : nullptr;
+    std::fprintf(stderr, "[GodotPS5] IME_INIT user=0x%08x type=%d max=%d\n", unsigned(user), int(p_type), max_length);
+    std::fflush(stderr);
     const int rc = sceImeDialogInit(&param, nullptr);
-    std::fprintf(stderr, "[GodotPS5] IME_OPEN status=0x%08x type=%d max=%d\n", unsigned(rc), int(p_type), max_length);
+    std::fprintf(stderr, "[GodotPS5] IME_OPEN status=0x%08x\n", unsigned(rc));
+    std::fflush(stderr);
     if (rc != 0) {
         usable_ = false; // the game falls back to its own keyboard
         return false;
@@ -150,6 +175,7 @@ Ime::Status Ime::poll() {
     const bool accepted = rc == 0 && result.end_status == 0;
     if (accepted) text_ = String::utf16(buffer_);
     std::fprintf(stderr, "[GodotPS5] IME_RESULT status=0x%08x end=%d\n", unsigned(rc), int(result.end_status));
+    std::fflush(stderr);
     close();
     return accepted ? ACCEPTED : CANCELED;
 }
@@ -159,6 +185,134 @@ void Ime::close() {
     if (sceImeDialogGetStatus() == 1) sceImeDialogAbort();
     sceImeDialogTerm();
     open_ = false;
+}
+
+} // namespace ps5_native
+
+// ---------------------------------------------------------------------------------------------
+// Experimental: does the system save data (libSceSaveData) work for a homebrew title? Loads the
+// library at run time, mounts a save of this title with the PS4 layout of the API, writes a file
+// and reads it back. Every step is logged, flushed before each call.
+extern "C" {
+int sceKernelLoadStartModule(const char *path, size_t argc, const void *argv, uint32_t flags, void *opt, int *res);
+int sceKernelDlsym(int handle, const char *symbol, void **address);
+}
+
+namespace {
+struct SaveDirName { char data[32]; };
+struct SaveMountPoint { char data[16]; };
+struct SaveMount2 {          // SceSaveDataMount2
+    int32_t user_id;
+    int32_t pad0;
+    const SaveDirName *dir_name;
+    uint64_t blocks;         // 32 KiB blocks, at least 96
+    uint32_t mount_mode;
+    uint8_t reserved[32];
+    int32_t pad1;
+};
+struct SaveMountResult {     // SceSaveDataMountResult
+    SaveMountPoint mount_point;
+    uint64_t required_blocks;
+    uint32_t unused;
+    uint32_t mount_status;
+    uint8_t reserved[28];
+    int32_t pad0;
+};
+static_assert(sizeof(SaveMount2) == 0x40, "SceSaveDataMount2 ABI");
+static_assert(sizeof(SaveMountResult) == 0x40, "SceSaveDataMountResult ABI");
+typedef int (*SaveInit3Fn)(const void *);
+typedef int (*SaveMount2Fn)(const SaveMount2 *, SaveMountResult *);
+typedef int (*SaveUmountFn)(const SaveMountPoint *);
+
+struct ProbeLog {
+    String text;
+    void line(const char *fmt, ...) {
+        char buf[512];
+        va_list ap;
+        va_start(ap, fmt);
+        std::vsnprintf(buf, sizeof(buf), fmt, ap);
+        va_end(ap);
+        std::fprintf(stderr, "[GodotPS5 SAVEPROBE] %s\n", buf);
+        std::fflush(stderr);
+        text += String::utf8(buf) + "\n";
+        FILE *f = std::fopen("/data/GodotPS5/savedata-probe.log", "a");
+        if (f) {
+            std::fprintf(f, "%s\n", buf);
+            std::fclose(f);
+        }
+    }
+};
+} // namespace
+
+namespace ps5_native {
+
+String savedata_probe() {
+    ProbeLog log;
+    log.line("---- probe user=%d", initial_user());
+    const char *libs[] = { "/system/common/lib/libSceSaveData.sprx", "/system/common/lib/libSceSaveData.native.sprx" };
+    const char *names[] = { "sceSaveDataInitialize", "sceSaveDataInitialize2", "sceSaveDataInitialize3",
+        "sceSaveDataMount", "sceSaveDataMount2", "sceSaveDataMount3", "sceSaveDataMount5",
+        "sceSaveDataUmount", "sceSaveDataUmount2", "sceSaveDataDelete", "sceSaveDataGetMountInfo" };
+    int handles[2] = { -1, -1 };
+    for (int l = 0; l < 2; ++l) {
+        int res = 0;
+        handles[l] = sceKernelLoadStartModule(libs[l], 0, nullptr, 0, nullptr, &res);
+        log.line("load %s handle=0x%08x res=0x%08x", libs[l], unsigned(handles[l]), unsigned(res));
+        if (handles[l] < 0) continue;
+        for (const char *n : names) {
+            void *addr = nullptr;
+            const int rc = sceKernelDlsym(handles[l], n, &addr);
+            log.line("  %s rc=0x%08x %s", n, unsigned(rc), addr ? "found" : "-");
+        }
+    }
+    const int user = initial_user();
+    for (int l = 0; l < 2 && user >= 0; ++l) {
+        if (handles[l] < 0) continue;
+        void *init = nullptr, *mount = nullptr, *umount = nullptr;
+        sceKernelDlsym(handles[l], "sceSaveDataInitialize3", &init);
+        sceKernelDlsym(handles[l], "sceSaveDataMount2", &mount);
+        sceKernelDlsym(handles[l], "sceSaveDataUmount", &umount);
+        if (!mount || !umount) continue;
+        log.line("lib %d: initialize3", l);
+        if (init) log.line("  initialize3 rc=0x%08x", unsigned(reinterpret_cast<SaveInit3Fn>(init)(nullptr)));
+        SaveDirName dir{};
+        std::strncpy(dir.data, "GODOTPS5PROBE", sizeof(dir.data) - 1);
+        SaveMount2 m{};
+        m.user_id = user;
+        m.dir_name = &dir;
+        m.blocks = 96;
+        m.mount_mode = 0x02u | 0x20u; // read/write, create if missing (CREATE2)
+        SaveMountResult r{};
+        log.line("lib %d: mount2 mode=0x%x", l, m.mount_mode);
+        const int rc = reinterpret_cast<SaveMount2Fn>(mount)(&m, &r);
+        log.line("  mount2 rc=0x%08x point=%.16s status=%u required=%llu", unsigned(rc), r.mount_point.data,
+                 r.mount_status, (unsigned long long)r.required_blocks);
+        if (rc != 0) continue;
+        const std::string base = std::string(r.mount_point.data);
+        const std::string file = base + "/probe.txt";
+        FILE *f = std::fopen(file.c_str(), "r");
+        char prev[128] = {};
+        if (f) {
+            std::fgets(prev, sizeof(prev), f);
+            std::fclose(f);
+        }
+        log.line("  previous run: %s", prev[0] ? prev : "(no file)");
+        f = std::fopen(file.c_str(), "w");
+        if (f) {
+            std::fprintf(f, "written at %lld by lib %d", (long long)std::time(nullptr), l);
+            std::fclose(f);
+        }
+        f = std::fopen(file.c_str(), "r");
+        char now[128] = {};
+        if (f) {
+            std::fgets(now, sizeof(now), f);
+            std::fclose(f);
+        }
+        log.line("  write+read: %s", now[0] ? now : "FAILED");
+        log.line("  umount rc=0x%08x", unsigned(reinterpret_cast<SaveUmountFn>(umount)(&r.mount_point)));
+        break;
+    }
+    return log.text;
 }
 
 } // namespace ps5_native

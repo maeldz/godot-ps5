@@ -45,9 +45,18 @@ func _ready() -> void:
 	_layer.layer = 128
 	add_child(_layer)
 	_build()
+	# Focus moves with the D-pad here: the keyboard opens on cross, not whenever a field gets focus.
+	get_tree().node_added.connect(_no_keyboard_on_focus)
+	for n in get_tree().root.find_children("*", "LineEdit", true, false):
+		_no_keyboard_on_focus(n)
 	get_viewport().gui_focus_changed.connect(func(c: Control):
 		if c != _field and is_open():
 			close())
+
+
+func _no_keyboard_on_focus(n: Node) -> void:
+	if n is LineEdit:
+		(n as LineEdit).virtual_keyboard_show_on_focus = false
 
 
 func is_open() -> bool:

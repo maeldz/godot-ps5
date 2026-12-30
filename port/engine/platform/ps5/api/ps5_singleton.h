@@ -19,4 +19,5 @@ public:
     String get_user_name() const;
     int get_user_id() const;
     bool notify(const String &p_message);
+    String savedata_probe();
 };
