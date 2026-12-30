@@ -60,7 +60,7 @@ case "${GODOT_MODULE_SET:-smoke}" in
     # Game set: 2D and 3D, both physics engines and the modules games use, all built and run on PS5.
     module_flags=(modules_enabled_by_default=no
                   module_gdscript_enabled=yes
-                  module_text_server_fb_enabled=yes module_text_server_adv_enabled=no
+                  module_text_server_fb_enabled=yes
                   module_freetype_enabled=yes builtin_freetype=yes
                   module_godot_physics_3d_enabled=yes module_godot_physics_2d_enabled=yes
                   module_vorbis_enabled=yes module_ogg_enabled=yes
@@ -68,6 +68,22 @@ case "${GODOT_MODULE_SET:-smoke}" in
                   module_regex_enabled=yes
                   module_websocket_enabled=yes module_mbedtls_enabled=yes
                   module_noise_enabled=yes
+                  # what a shipped game may also use: shaders, navigation, physics, audio and video formats,
+                  # images loaded at run time, scenes loaded at run time, networking, complex text
+                  module_visual_shader_enabled=yes
+                  module_navigation_2d_enabled=yes module_navigation_3d_enabled=yes
+                  module_jolt_physics_enabled=yes
+                  module_csg_enabled=yes module_gridmap_enabled=yes
+                  module_mp3_enabled=yes module_interactive_music_enabled=yes module_theora_enabled=yes
+                  module_jpg_enabled=yes module_svg_enabled=yes module_bmp_enabled=yes module_tga_enabled=yes
+                  module_hdr_enabled=yes module_ktx_enabled=yes module_dds_enabled=yes
+                  module_basis_universal_enabled=yes module_bcdec_enabled=yes
+                  module_gltf_enabled=yes module_fbx_enabled=yes
+                  module_enet_enabled=yes module_multiplayer_enabled=yes module_jsonrpc_enabled=yes
+                  module_upnp_enabled=yes module_webrtc_enabled=yes
+                  module_zip_enabled=yes
+                  module_text_server_adv_enabled=yes builtin_harfbuzz=yes builtin_icu4c=yes builtin_graphite=yes
+                  module_msdfgen_enabled=yes
                   disable_3d=no disable_xr=yes disable_advanced_gui=no)
     ;;
   full)

@@ -22,9 +22,23 @@ modules beyond GDScript and text). This repository carries that platform port in
 from [tmp_lap](https://github.com/Yahballon/tmp_lap) at the M26 commit, the source of PS5_Godot v0.2.10;
 our changes are ordinary commits on top) and builds it with the same toolchain, adding:
 
-- **Module set `game`**: 2D and 3D, Godot Physics 2D and 3D, Vorbis/Ogg, WebP, RegEx, WebSocket + mbedTLS,
-  noise, FreeType (`GODOT_MODULE_SET=game` in [build-engine.sh](port/scripts/build-engine.sh)). Every module in
-  it is built and run on PS5 hardware.
+- **Module set `game`** (`GODOT_MODULE_SET=game` in [build-engine.sh](port/scripts/build-engine.sh)): every
+  module a shipped game uses, each one checked on PS5 hardware by `samples/module-check`:
+  - rendering and scenes: 2D and 3D, VisualShader, CSG, GridMap, glTF and FBX loaded at run time;
+  - physics and navigation: Godot Physics 2D and 3D, Jolt Physics, navigation 2D and 3D;
+  - audio and video: Ogg Vorbis, MP3, interactive music (playlists, interactive streams), Theora video;
+  - images loaded at run time: PNG, WebP, JPG, SVG, BMP, TGA, DDS, KTX, HDR, Basis Universal, and S3TC/BC
+    decoding on the CPU;
+  - text: the full text server (HarfBuzz, ICU, Graphite: Arabic, Hebrew, Indic scripts, word breaks), FreeType,
+    MSDF fonts;
+  - network: WebSocket, HTTPS (mbedTLS), ENet and high-level multiplayer, JSON-RPC, UPnP, the WebRTC API
+    (a WebRTC GDExtension is needed for real connections);
+  - and RegEx, noise, ZIP.
+- **Thread stacks**: the console gives a new thread 64 KiB of stack, where desktops give 8 MiB. Every engine
+  thread now gets 4 MiB ([threads_ps5.cpp](port/engine/platform/ps5/threads_ps5.cpp), through the link's
+  `--wrap=pthread_create`); with 64 KiB, Jolt's physics jobs crashed the game at random.
+- **Crash report**: a crash writes the signal, the faulting address and a backtrace to the title's
+  `gles3-stderr.log`, with the anchor address that maps them to the linked ELF.
 - **Release engine** (`template_release`, no engine debug checks) by default. `GODOT_TARGET=template_debug`
   builds the debug engine.
 - **Clean boot**: the system splash (your `pic1`) stays up until Godot's first frame, and the boot frame is
@@ -38,6 +52,9 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 - **`addons/ps5_keyboard`**: cross on a focused `LineEdit` opens the system keyboard, with an on-screen
   keyboard of its own as the fallback.
 - **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio, the DualSense and the keyboard.
+- **`samples/module-check`**: one check per module (images and an MP3 decoded from bytes, a GLB loaded, a
+  Theora video, a navigation path, a Jolt body falling and sleeping, a local ENet connection, an HTTPS request
+  and more), shown on screen and written to `user://module_check.log`.
 - **`samples/godots-playground`**: *Godot's Playground*, a small island where the Godot robot runs, jumps,
   hovers and punches crates for gears, with one station for each thing the DualSense does: an R2 spring that
   stiffens as you wind it, footsteps that rumble differently on sand, planks, metal and ice, a tilt maze on
@@ -58,12 +75,13 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | | |
 |---|---|
 | Renderer | Compatibility (GLES3) only. Forward+ / Mobile need Vulkan, which is not available here. |
-| 3D, 3D physics | working (see [Godot's Playground](#godots-playground)) |
-| Audio | AudioOut driver of the port, Ogg Vorbis music |
+| 3D, 3D physics | working (see [Godot's Playground](#godots-playground)); Godot Physics or Jolt |
+| Audio | AudioOut driver of the port; Ogg Vorbis, MP3 and WAV |
 | Input | DualSense: buttons, sticks, triggers, rumble, light bar, adaptive triggers (modes 0-3), touchpad, accelerometer, gyroscope, speaker and microphone. No HD haptics yet. |
-| Text | fallback text server (no complex scripts like Arabic or Indic) |
-| Network | WebSocket and mbedTLS are built in. HTTPS to a server is not yet confirmed on hardware. |
-| Not available | trophies, PSN, system save data, suspend / resume, HDR, video, C# |
+| Text | full text server: HarfBuzz shaping, bidi, ICU (Arabic, Hebrew, Indic scripts) |
+| Network | HTTPS (`HTTPRequest`, mbedTLS), WebSocket and ENet, confirmed on hardware |
+| Video | Theora (`.ogv`) through `VideoStreamPlayer` |
+| Not available | trophies, PSN, system save data, suspend / resume, HDR output, C# |
 | Performance | depends on draw calls and shadows; keep both in check for 60 fps. |
 
 ## Native features
