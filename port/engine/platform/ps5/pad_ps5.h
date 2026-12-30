@@ -42,7 +42,11 @@ inline float trigger(uint8_t value) { return static_cast<float>(value) / 255.0f;
 struct RawReport {
     uint32_t buttons;
     uint8_t lx, ly, rx, ry, l2, r2;
-    uint8_t reserved[66];
+    uint8_t pad0[2];
+    float orientation[4];   // quaternion x, y, z, w
+    float acceleration[3];  // in g
+    float angular_velocity[3]; // rad/s
+    uint8_t touch[24];
     int32_t connected;
     uint64_t timestamp_us;
     uint8_t extension[16];
@@ -52,6 +56,10 @@ struct RawReport {
 static_assert(sizeof(RawReport) == 120, "scePadRead raw sample ABI changed");
 static_assert(offsetof(RawReport, connected) == 0x4c, "PS5 pad status alignment mismatch");
 static_assert(offsetof(RawReport, timestamp_us) == 0x50, "PS5 pad timestamp ABI mismatch");
+static_assert(offsetof(RawReport, acceleration) == 0x1c, "PS5 pad motion ABI mismatch");
+static_assert(offsetof(RawReport, angular_velocity) == 0x28, "PS5 pad motion ABI mismatch");
+
+class Features;
 
 class Bridge {
     int handle = -1;
@@ -61,9 +69,20 @@ class Bridge {
     bool connected = false;
     uint32_t last_buttons = 0;
     float last_axes[6] = {0};
+    Features *features = nullptr;
+    // Vibration requested through Input.start_joy_vibration().
+    uint64_t vibration_timestamp = 0;
+    uint64_t vibration_end_usec = 0;
+    bool vibrating = false;
+    bool motion_enabled = false;
+    void apply_vibration(uint8_t large, uint8_t small);
+    void update_vibration();
 public:
     void initialize();
     void poll();
     void shutdown();
+    // Called by Input through Features.
+    void set_light(uint8_t r, uint8_t g, uint8_t b);
+    void set_motion_enabled(bool enable);
 };
 } // namespace ps5_pad

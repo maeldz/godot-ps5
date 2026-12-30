@@ -6,6 +6,7 @@
 // advertises ONLY the "dummy" rendering driver. Native EGL/GLES3 is a
 // separate experimental milestone, NOT a capability of this class yet.
 #include "servers/display/display_server_headless.h"
+#include "ps5_native.h"
 #ifdef GODOT_PS5_NATIVE_GLES3
 #include "graphics_hooks_ps5.h"
 #endif
@@ -25,9 +26,19 @@ class DisplayServerPS5 final : public DisplayServerHeadless {
         int64_t p_parent_window,
         Error &r_error);
 
+    ps5_native::Ime ime;
+    bool ime_multiline = false;
+    void send_key(Key p_key, char32_t p_unicode, bool p_ctrl = false);
+    void type_text(const String &p_text);
+
 public:
     static void register_ps5_driver();
     String get_name() const override { return "ps5"; }
+    bool has_feature(DisplayServerEnums::Feature p_feature) const override;
+    void process_events() override;
+    // The system keyboard. LineEdit and TextEdit call these when editing starts.
+    void virtual_keyboard_show(const String &p_existing_text, const Rect2 &p_screen_rect = Rect2(), DisplayServerEnums::VirtualKeyboardType p_type = DisplayServerEnums::KEYBOARD_TYPE_DEFAULT, int p_max_length = -1, int p_cursor_start = -1, int p_cursor_end = -1) override;
+    void virtual_keyboard_hide() override;
     int get_screen_count() const override { return 1; }
     int get_primary_screen() const override { return 0; }
     Point2i screen_get_position(int p_screen = DisplayServerEnums::SCREEN_OF_MAIN_WINDOW) const override { return Point2i(); }

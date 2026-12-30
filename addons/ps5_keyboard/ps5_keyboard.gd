@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: MIT
 extends Node
-## On-screen keyboard for the PS5 build (no system keyboard is reachable from homebrew).
+## Text entry with the pad for the PS5 build.
 ##
 ## Add as an autoload. It is active on the export feature "ps5" (custom feature of the export preset), or
 ## anywhere with --ps5-keyboard after "--" on the command line. Cross (ui_accept on the pad) on a focused
-## LineEdit opens the keyboard; then the D-pad picks a key, cross types it, square erases, triangle is
-## shift, R1 is OK (emits text_submitted), circle closes. Godot's own focus navigation (ui_up / ui_down
-## ... on the D-pad) moves between the fields and buttons as usual.
+## LineEdit opens the PS5 system keyboard through the engine (DisplayServer.virtual_keyboard_show); Done
+## submits the field (text_submitted), cancel leaves it unchanged.
+##
+## When the system keyboard is not available (another platform, or the system refused the dialog), the
+## addon's own on-screen keyboard opens instead: the D-pad picks a key, cross types it, square erases,
+## triangle is shift, R1 is OK (emits text_submitted), circle closes. Godot's own focus navigation
+## (ui_up / ui_down ... on the D-pad) moves between the fields and buttons as usual.
 
 const KEY := Vector2(56, 52)
 const KEY_GAP := 6.0
@@ -50,10 +54,19 @@ func is_open() -> bool:
 	return _kb != null and _kb.visible
 
 
+static func has_system_keyboard() -> bool:
+	return DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD)
+
+
 ## Opens the keyboard on `field` (also what cross does on a focused LineEdit).
 func open(field: LineEdit) -> void:
-	_field = field
 	field.grab_focus()
+	if has_system_keyboard():
+		field.edit() # the engine opens the system keyboard
+		if has_system_keyboard():
+			return
+		field.unedit() # refused: use ours
+	_field = field
 	_kb.visible = true
 	_place()
 

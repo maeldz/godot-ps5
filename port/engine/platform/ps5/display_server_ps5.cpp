@@ -5,6 +5,9 @@
 
 #include "core/error/error_macros.h"
 #include "core/os/memory.h"
+#include "core/config/project_settings.h"
+#include "core/input/input.h"
+#include "core/input/input_event.h"
 #include "servers/rendering/dummy/rasterizer_dummy.h"
 #ifdef GODOT_PS5_NATIVE_GLES3
 #include "drivers/gles3/rasterizer_gles3.h"
@@ -84,6 +87,75 @@ Vector<DisplayServerEnums::WindowID> DisplayServerPS5::get_window_list() const {
     Vector<DisplayServerEnums::WindowID> windows;
     windows.push_back(DisplayServerEnums::MAIN_WINDOW_ID);
     return windows;
+}
+
+bool DisplayServerPS5::has_feature(DisplayServerEnums::Feature p_feature) const {
+    // Off once the system refused the dialog, so a game can use its own keyboard instead.
+    return p_feature == DisplayServerEnums::FEATURE_VIRTUAL_KEYBOARD && ime.is_usable();
+}
+
+void DisplayServerPS5::virtual_keyboard_show(const String &p_existing_text, const Rect2 &p_screen_rect,
+        DisplayServerEnums::VirtualKeyboardType p_type, int p_max_length, int p_cursor_start, int p_cursor_end) {
+    if (ime.is_open()) return; // LineEdit asks again when its text changes
+    using T = ps5_native::Ime::Type;
+    T type = T::TEXT;
+    switch (p_type) {
+        case DisplayServerEnums::KEYBOARD_TYPE_MULTILINE: type = T::MULTILINE; break;
+        case DisplayServerEnums::KEYBOARD_TYPE_NUMBER:
+        case DisplayServerEnums::KEYBOARD_TYPE_NUMBER_DECIMAL:
+        case DisplayServerEnums::KEYBOARD_TYPE_PHONE: type = T::NUMBER; break;
+        case DisplayServerEnums::KEYBOARD_TYPE_EMAIL_ADDRESS: type = T::EMAIL; break;
+        case DisplayServerEnums::KEYBOARD_TYPE_PASSWORD: type = T::PASSWORD; break;
+        case DisplayServerEnums::KEYBOARD_TYPE_URL: type = T::URL; break;
+        default: break;
+    }
+    ime_multiline = type == T::MULTILINE;
+    const String title = GLOBAL_GET("application/config/name");
+    ime.open(p_existing_text, type, p_max_length, title);
+}
+
+void DisplayServerPS5::virtual_keyboard_hide() {
+    ime.close();
+}
+
+void DisplayServerPS5::send_key(Key p_key, char32_t p_unicode, bool p_ctrl) {
+    for (const bool pressed : { true, false }) {
+        Ref<InputEventKey> k;
+        k.instantiate();
+        k->set_pressed(pressed);
+        k->set_keycode(p_key);
+        k->set_physical_keycode(p_key);
+        k->set_unicode(pressed ? p_unicode : 0);
+        k->set_ctrl_pressed(p_ctrl);
+        Input::get_singleton()->parse_input_event(k);
+    }
+}
+
+void DisplayServerPS5::type_text(const String &p_text) {
+    // The dialog edits the whole text: replace the field's text with it, as typing would.
+    send_key(Key::A, 0, true); // ui_text_select_all
+    if (p_text.is_empty()) send_key(Key::BACKSPACE, 0);
+    for (int i = 0; i < p_text.length(); ++i) {
+        const char32_t c = p_text[i];
+        if (c == '\n') send_key(Key::ENTER, 0);
+        else if (c >= 32) send_key(Key::NONE, c);
+    }
+}
+
+void DisplayServerPS5::process_events() {
+    switch (ime.poll()) {
+        case ps5_native::Ime::ACCEPTED:
+            type_text(ime.text());
+            // Done on a one-line field submits it, as Enter on a phone keyboard does.
+            if (!ime_multiline) send_key(Key::ENTER, 0);
+            break;
+        case ps5_native::Ime::CANCELED:
+            send_key(Key::ESCAPE, 0); // leaves the field unchanged and stops editing
+            break;
+        default:
+            break;
+    }
+    DisplayServerHeadless::process_events();
 }
 
 void DisplayServerPS5::register_ps5_driver() {

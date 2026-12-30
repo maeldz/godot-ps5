@@ -2,6 +2,7 @@
 // Native DualSense to original Godot 4 Input bridge (experimental).
 #include "pad_ps5.h"
 #include "core/input/input.h"
+#include "core/os/os.h"
 #include <cstdio>
 #include <cstring>
 
@@ -13,9 +14,66 @@ int scePadInit();
 int scePadOpen(int user, int type, int index, const void *);
 int scePadRead(int handle, ps5_pad::RawReport *, int);
 int scePadClose(int handle);
+int scePadSetVibrationMode(int handle, int mode);
+int scePadSetVibration(int handle, const uint8_t *large_small);
+int scePadSetLightBar(int handle, const uint8_t *rgb_reserved);
+int scePadResetLightBar(int handle);
+int scePadSetMotionSensorState(int handle, bool enable);
 }
 
 namespace ps5_pad {
+// The classic two-motor rumble (the other mode is the DualSense's haptics).
+constexpr int kVibrationModeCompatible = 2;
+constexpr float kGravity = 9.80665f;
+
+// What Input may ask of the DualSense: rumble, light bar, motion sensors.
+class Features final : public Input::JoypadFeatures {
+    Bridge &bridge;
+public:
+    explicit Features(Bridge &b) : bridge(b) {}
+    bool has_joy_vibration() const override { return true; }
+    bool has_joy_light() const override { return true; }
+    void set_joy_light(const Color &c) override { bridge.set_light(c.get_r8(), c.get_g8(), c.get_b8()); }
+    bool has_joy_motion_sensors() const override { return true; }
+    void set_joy_motion_sensors_enabled(bool enable) override { bridge.set_motion_enabled(enable); }
+};
+
+void Bridge::apply_vibration(uint8_t large, uint8_t small) {
+    if (handle < 0) return;
+    const uint8_t motors[2] = {large, small};
+    scePadSetVibration(handle, motors);
+    vibrating = large || small;
+}
+
+void Bridge::update_vibration() {
+    Input *const input = Input::get_singleton();
+    const uint64_t timestamp = input->get_joy_vibration_timestamp(0);
+    const uint64_t now = OS::get_singleton()->get_ticks_usec();
+    if (timestamp != vibration_timestamp) {
+        vibration_timestamp = timestamp;
+        // x is the weak (high frequency) motor, y the strong (low frequency) one.
+        const Vector2 strength = input->get_joy_vibration_strength(0);
+        const float duration = input->get_joy_vibration_duration(0);
+        apply_vibration(uint8_t(CLAMP(strength.y, 0.0f, 1.0f) * 255.0f),
+                        uint8_t(CLAMP(strength.x, 0.0f, 1.0f) * 255.0f));
+        vibration_end_usec = duration > 0.0f ? now + uint64_t(duration * 1000000.0f) : 0;
+    } else if (vibrating && vibration_end_usec && now >= vibration_end_usec) {
+        apply_vibration(0, 0);
+    }
+}
+
+void Bridge::set_light(uint8_t r, uint8_t g, uint8_t b) {
+    if (handle < 0) return;
+    const uint8_t color[4] = {r, g, b, 0};
+    const int rc = scePadSetLightBar(handle, color);
+    if (rc != 0) std::fprintf(stderr, "[GodotPS5 PAD] LIGHT_BAR status=0x%08x\n", unsigned(rc));
+}
+
+void Bridge::set_motion_enabled(bool enable) {
+    motion_enabled = enable;
+    if (handle >= 0) scePadSetMotionSensorState(handle, enable);
+}
+
 void Bridge::initialize() {
     // Godot constructs its Input singleton before calling initialize_joypads.
     if (!Input::get_singleton()) return;
@@ -45,7 +103,11 @@ void Bridge::poll() {
         retry_ticks = 120; // Retry once in roughly two seconds at 60 fps.
         handle = scePadOpen(initial_user, 0, 0, nullptr);
         if (handle < 0) return;
-        std::fprintf(stderr, "[GodotPS5 PAD] PAD_OPEN handle=%d\n", handle);
+        const int mode = scePadSetVibrationMode(handle, kVibrationModeCompatible);
+        std::fprintf(stderr, "[GodotPS5 PAD] PAD_OPEN handle=%d vibration_mode=0x%x\n", handle, unsigned(mode));
+        if (motion_enabled) scePadSetMotionSensorState(handle, true);
+        vibration_timestamp = 0;
+        vibrating = false;
         std::fflush(stderr);
         connected = false;
         last_buttons = 0;
@@ -81,6 +143,9 @@ void Bridge::poll() {
             Dictionary info;
             info["mapping_handled"] = true;
             input->joy_connection_changed(0, true, "DualSense PS5", "ps5-dualsense", info);
+            if (!features) features = new Features(*this);
+            input->set_joy_motion_sensors_rate(0, 60.0f);
+            input->set_joy_features(0, features);
             connected = true;
             last_buttons = 0;
             std::memset(last_axes, 0, sizeof(last_axes));
@@ -108,7 +173,15 @@ void Bridge::poll() {
                 input->joy_axis(0, static_cast<JoyAxis>(a), axes[a]);
             }
         }
+        if (motion_enabled && i == count - 1) {
+            // Same convention as Godot's SDL driver: accelerometer in m/s^2 with gravity
+            // reported as a positive reaction, gyroscope in rad/s.
+            input->joy_motion_sensors(0,
+                Vector3(-raw.acceleration[0], -raw.acceleration[1], -raw.acceleration[2]) * kGravity,
+                Vector3(raw.angular_velocity[0], raw.angular_velocity[1], raw.angular_velocity[2]));
+        }
     }
+    if (connected) update_vibration();
 }
 
 void Bridge::shutdown() {
@@ -117,10 +190,14 @@ void Bridge::shutdown() {
     }
     connected = false;
     if (handle >= 0) {
+        apply_vibration(0, 0);
+        scePadResetLightBar(handle);
         scePadClose(handle);
         handle = -1;
     }
     if (user_service_owned) sceUserServiceTerminate();
     user_service_owned = false;
+    delete features;
+    features = nullptr;
 }
 } // namespace ps5_pad

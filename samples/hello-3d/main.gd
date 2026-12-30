@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 extends Node3D
 ## Godot PS5 sample: a lit floor, a robot you drive with the left stick, crates with real physics,
-## a sound made in code and a text field for the on-screen keyboard.
-##   left stick move   right stick turn the camera   cross drop a crate   square beep
-##   OPTIONS name panel (D-pad to the field, cross opens the keyboard, R1 OK)
+## a sound made in code, the DualSense (rumble, light bar, gyro), the system keyboard and a toast.
+##   left stick move   right stick turn the camera   cross drop a crate (rumble, light bar)
+##   square beep   triangle steer the camera with the gyro
+##   OPTIONS name panel (D-pad to the field, cross opens the keyboard; Done sends a system toast)
 
 const SPEED := 6.0
 const MAX_CRATES := 120
@@ -16,6 +17,8 @@ var _name: LineEdit
 var _crates: Array[RigidBody3D] = []
 var _beep: AudioStreamPlayer
 var _yaw := 0.0
+var _gyro := false
+var _ps5: Object = Engine.get_singleton("PS5") if Engine.has_singleton("PS5") else null
 
 
 func _ready() -> void:
@@ -127,7 +130,10 @@ func _build_ui() -> void:
 	box.add_child(title)
 	_name = LineEdit.new()
 	_name.placeholder_text = "Name"
-	_name.text_submitted.connect(func(_t: String): _close_panel())
+	_name.text_submitted.connect(func(t: String):
+		if _ps5 and t != "":
+			_ps5.notify("Hello, %s!" % t)
+		_close_panel())
 	box.add_child(_name)
 	var ok := Button.new()
 	ok.text = "Done"
@@ -156,11 +162,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		_drop_crate()
 	elif event.button_index == JOY_BUTTON_X:
 		_beep.play()
+	elif event.button_index == JOY_BUTTON_Y:
+		_gyro = not _gyro
+		Input.set_joy_motion_sensors_enabled(0, _gyro)
 
 
 func _drop_crate() -> void:
 	var c := RigidBody3D.new()
-	c.add_child(_mesh(BoxMesh.new(), Vector3.ONE * 0.9, Color.from_hsv(randf(), 0.55, 0.9)))
+	var color := Color.from_hsv(randf(), 0.55, 0.9)
+	c.add_child(_mesh(BoxMesh.new(), Vector3.ONE * 0.9, color))
+	Input.start_joy_vibration(0, 0.4, 0.7, 0.12)
+	Input.set_joy_light(0, color)
 	c.add_child(_shape(Vector3.ONE * 0.9))
 	c.position = _player.position + Vector3(randf_range(-1, 1), 6, randf_range(-1, 1))
 	c.angular_velocity = Vector3(randf(), randf(), randf()) * 3.0
@@ -180,6 +192,8 @@ func _physics_process(delta: float) -> void:
 		stick = Vector2.ZERO
 	if absf(look) > 0.15:
 		_yaw -= look * 2.2 * delta
+	if _gyro:
+		_yaw += Input.get_joy_gyroscope(0).y * delta
 	var dir := Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, _yaw)
 	_player.velocity = Vector3(dir.x * SPEED, _player.velocity.y - 20.0 * delta, dir.z * SPEED)
 	if _player.is_on_floor():
@@ -192,6 +206,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	_hud.text = "Godot %s on PS5  /  %d fps  /  %d crates\nleft stick move   right stick camera   cross crate   square beep   OPTIONS name%s" % [
+	_hud.text = "Godot %s on PS5  /  %d fps  /  %d crates%s\nleft stick move   right stick camera   cross crate   square beep   triangle gyro %s   OPTIONS name%s" % [
 		Engine.get_version_info().string, Engine.get_frames_per_second(), _crates.size(),
+		("  /  signed in: %s" % _ps5.get_user_name()) if _ps5 else "",
+		"on" if _gyro else "off",
 		("\nHello, %s!" % _name.text) if _name.text != "" else ""]

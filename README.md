@@ -33,8 +33,11 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
   own title id and name, instead of the runtime that reads `/data/GodotPS5/launch.txt`.
 - **Tools**: a raw exFAT image for ShadowMount+, PS5 home-screen art (icon, background, splash as BC7
   DDS), and an upload script for ProsperoMgr.
-- **`addons/ps5_keyboard`**: an on-screen keyboard for `LineEdit` (homebrew has no system keyboard).
-- **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio and the keyboard.
+- **PS5 system services** (see [Native features](#native-features)): the system keyboard, DualSense rumble,
+  light bar and motion sensors, the signed-in user and system toasts.
+- **`addons/ps5_keyboard`**: cross on a focused `LineEdit` opens the system keyboard, with an on-screen
+  keyboard of its own as the fallback.
+- **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio, the DualSense and the keyboard.
 
 <p>
 <img src="docs/screenshots/hello-3d.jpg" width="49%"> <img src="docs/screenshots/hello-3d-keyboard.jpg" width="49%">
@@ -47,18 +50,42 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | Renderer | Compatibility (GLES3) only. Forward+ / Mobile need Vulkan, which is not available here. |
 | 3D, 3D physics | working (a full 3D game with physics vehicles, see below) |
 | Audio | AudioOut driver of the port, Ogg Vorbis music |
-| Input | DualSense as a standard joypad. No adaptive triggers, haptics, touchpad, gyro or light bar. |
+| Input | DualSense: buttons, sticks, triggers, rumble, light bar, accelerometer and gyroscope. No adaptive triggers, haptics or touchpad yet. |
 | Text | fallback text server (no complex scripts like Arabic or Indic) |
 | Network | WebSocket and mbedTLS are built in. HTTPS to a server is not yet confirmed on hardware. |
-| Not available | trophies, PSN, system save data, system keyboard, suspend / resume, HDR, video, C# |
+| Not available | trophies, PSN, system save data, suspend / resume, HDR, video, C# |
 | Performance | depends on draw calls; turn shadows off. Rage Machines does not hold 60 fps on every map. |
+
+## Native features
+
+Through Godot's own APIs, so the same code runs on other platforms:
+
+| Feature | API |
+|---|---|
+| System keyboard (`sceImeDialog`) | `LineEdit` / `TextEdit` open it when editing starts (`LineEdit.edit()`, or cross with the addon). Done types the text into the field and submits a `LineEdit`; cancel leaves it unchanged. `DisplayServer.has_feature(FEATURE_VIRTUAL_KEYBOARD)` turns false if the system refuses the dialog. |
+| Rumble | `Input.start_joy_vibration(0, weak, strong, duration)` |
+| Light bar | `Input.set_joy_light(0, color)` |
+| Accelerometer, gyroscope | `Input.set_joy_motion_sensors_enabled(0, true)`, then `Input.get_joy_accelerometer(0)` / `get_joy_gyroscope(0)` |
+
+And a `PS5` singleton for what Godot has no API for (it exists only on the console, so look it up):
+
+```gdscript
+var ps5 = Engine.get_singleton("PS5") if Engine.has_singleton("PS5") else null
+if ps5:
+    print(ps5.get_user_name(), " ", ps5.get_user_id())
+    ps5.notify("Saved")          # a system toast
+```
+
+Saves use `user://`, which is `/data/GodotPS5/userdata/<project name>/` on the console: plain files that
+stay between runs. Native system save data (`sceSaveData`) and trophies are not available to homebrew:
+trophies need a trophy pack signed by Sony.
 
 ## Roadmap
 
 These are the steps towards a complete port. Each item lands once it works on hardware.
 
 - [ ] Confirm HTTPS (mbedTLS and the system certificates) against a real server.
-- [ ] DualSense beyond a standard pad: vibration, light bar, touchpad, gyro; adaptive triggers if reachable.
+- [ ] DualSense: touchpad and adaptive triggers (`scePadSetTriggerEffect`).
 - [ ] Performance: profile the GLES3 path and batch draw calls; a performance guide for 3D games.
 - [ ] More modules, each verified on hardware: navigation, glTF at runtime, JPG / SVG at runtime, MP3,
       ENet multiplayer, CSG / GridMap.
