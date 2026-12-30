@@ -11,6 +11,17 @@ String user_name();      // the initial user's name, empty when unknown
 bool notify(const String &p_message); // a system toast; false when it could not be queued
 String savedata_probe(); // experimental: tries the system save data, returns the log
 
+// The system's view of the app (sceSystemServiceGetStatus) and its event queue.
+struct SystemStatus {
+    bool ok = false;          // false when the call failed: the other fields are unset
+    bool ui_overlaid = false; // the system UI (PS button menu, a dialog) is over the game
+    bool background = false;  // the app runs in the background
+    int pending_events = 0;
+};
+SystemStatus system_status();
+enum : int32_t { SYSTEM_EVENT_ON_RESUME = 0x10000000 };
+int32_t next_system_event(); // the next event's type, or 0 when the queue is empty
+
 // The system keyboard, one dialog at a time.
 class Ime {
 public:

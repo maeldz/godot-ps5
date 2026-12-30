@@ -8,11 +8,13 @@
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_event.h"
+#include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/gui/control.h"
 #include "servers/rendering/dummy/rasterizer_dummy.h"
+#include <cstdio>
 #ifdef GODOT_PS5_NATIVE_GLES3
 #include "drivers/gles3/rasterizer_gles3.h"
 #include "graphics_hooks_ps5.h"
@@ -150,7 +152,32 @@ void DisplayServerPS5::type_text(const String &p_text) {
     }
 }
 
+// The system UI over the game is a focus change, as a window losing focus on a desktop; the resume
+// event (the app was suspended, then picked again from the home screen) is an application resume.
+void DisplayServerPS5::poll_system() {
+    MainLoop *loop = OS::get_singleton()->get_main_loop();
+    const ps5_native::SystemStatus st = ps5_native::system_status();
+    if (!st.ok) {
+        if (!system_status_logged) std::fprintf(stderr, "[GodotPS5] SYSTEM_STATUS unavailable\n");
+        system_status_logged = true;
+        return;
+    }
+    if (st.ui_overlaid != system_ui_overlaid) {
+        system_ui_overlaid = st.ui_overlaid;
+        std::fprintf(stderr, "[GodotPS5] SYSTEM_UI %s\n", st.ui_overlaid ? "over the game" : "closed");
+        if (loop) loop->notification(st.ui_overlaid ? MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT
+                                                    : MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+    }
+    for (int i = 0; i < st.pending_events && i < 16; ++i) {
+        const int32_t type = ps5_native::next_system_event();
+        if (!type) break;
+        std::fprintf(stderr, "[GodotPS5] SYSTEM_EVENT 0x%08x\n", unsigned(type));
+        if (type == ps5_native::SYSTEM_EVENT_ON_RESUME && loop) loop->notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);
+    }
+}
+
 void DisplayServerPS5::process_events() {
+    poll_system();
     switch (ime.poll()) {
         case ps5_native::Ime::ACCEPTED:
             ime_closed_msec = OS::get_singleton()->get_ticks_msec();

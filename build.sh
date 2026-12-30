@@ -120,6 +120,9 @@ else
 fi
 python3 $REPO/scripts/stage_app.py --work $W --app $APP --title-id "$TITLE_ID" \
     --content-tail "$CONTENT_TAIL" --title-name "$TITLE_NAME"
+# MODULE_SDK overrides the SDK version the app reports to the system (default 0x02000009).
+sed -i "s/^module_sdk=.*/module_sdk=${MODULE_SDK:-0x02000009}/" $APP/tools/build.sh
+grep '^module_sdk=' $APP/tools/build.sh
 # Import stubs for system modules the SDK has none for (stubs/README.md).
 mkdir -p $APP/stubs
 extra=""

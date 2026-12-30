@@ -44,6 +44,10 @@ struct Ps5ImeDialogResult {
     int32_t end_status; // 0 OK, 1 canceled, 2 aborted
     uint8_t reserved[12];
 };
+// sceSystemService, laid out as on PS4 (OpenOrbis SystemService.h): the status is an event count and
+// five flags in a 136-byte block; an event is its type followed by an 8 KiB parameter.
+int sceSystemServiceGetStatus(void *status);
+int sceSystemServiceReceiveEvent(void *event);
 int sceSysmoduleLoadModule(uint16_t id);
 int sceImeDialogInit(const Ps5ImeDialogParam *, void *extended);
 int sceImeDialogGetStatus();
@@ -65,6 +69,28 @@ int initial_user() {
         if (sceUserServiceGetInitialUser(&user) != 0) user = -1;
     }
     return user;
+}
+
+SystemStatus system_status() {
+    alignas(8) uint8_t raw[256] = {}; // larger than the 136-byte block, in case the PS5's grew
+    SystemStatus st;
+    if (sceSystemServiceGetStatus(raw) != 0) return st;
+    int32_t events = 0;
+    std::memcpy(&events, raw, sizeof(events));
+    st.ok = true;
+    st.pending_events = events;
+    st.ui_overlaid = raw[4] != 0;
+    st.background = raw[5] != 0;
+    return st;
+}
+
+int32_t next_system_event() {
+    alignas(8) static uint8_t raw[8192 + 256]; // main thread only
+    std::memset(raw, 0, sizeof(raw));
+    if (sceSystemServiceReceiveEvent(raw) != 0) return 0;
+    int32_t type = 0;
+    std::memcpy(&type, raw, sizeof(type));
+    return type;
 }
 
 String user_name() {
@@ -222,7 +248,19 @@ struct SaveMountResult {     // SceSaveDataMountResult
     uint8_t reserved[28];
     int32_t pad0;
 };
+struct SaveMount3 {          // SceSaveDataMount3 (PS5)
+    int32_t user_id;
+    int32_t pad0;
+    const SaveDirName *dir_name;
+    uint64_t blocks;
+    uint64_t system_blocks;
+    uint32_t mount_mode;
+    int32_t pad1;
+    int32_t resource;
+    uint8_t reserved[32];
+};
 static_assert(sizeof(SaveMount2) == 0x40, "SceSaveDataMount2 ABI");
+static_assert(sizeof(SaveMount3) == 0x50, "SceSaveDataMount3 ABI");
 static_assert(sizeof(SaveMountResult) == 0x40, "SceSaveDataMountResult ABI");
 
 struct ProbeLog {
@@ -249,6 +287,7 @@ struct ProbeLog {
 extern "C" {
 int sceSaveDataInitialize3(const void *);
 int sceSaveDataMount2(const SaveMount2 *, SaveMountResult *);
+int sceSaveDataMount3(const SaveMount3 *, SaveMountResult *);
 int sceSaveDataUmount(const SaveMountPoint *);
 }
 
@@ -303,9 +342,48 @@ String savedata_probe() {
     ProbeLog log;
     const int user = initial_user();
     log.line("---- probe user=%d", user);
-    if (load_internal_module(log, 0x8000000Fu, "libSceSaveData") < 0 || user < 0) return log.text;
+    const int module = load_internal_module(log, 0x8000000Fu, "libSceSaveData");
+    if (module < 0 || user < 0) return log.text;
+    const char *names[] = { "sceSaveDataInitialize", "sceSaveDataInitialize2", "sceSaveDataInitialize3",
+                            "sceSaveDataMount", "sceSaveDataMount2", "sceSaveDataMount3", "sceSaveDataMount5",
+                            "sceSaveDataUmount", "sceSaveDataUmount2" };
+    // The sysmodule handle is not a kernel module handle: look the symbols up in every loaded
+    // module whose name holds libSceSaveData.
+    int save_handles[8];
+    int save_count = 0;
+    list_modules(log);
+    for (const char *path : { "/system/common/lib/libSceSaveData.native.sprx", "/system/common/lib/libSceSaveData.sprx" }) {
+        int res = 0;
+        const int h = sceKernelLoadStartModule(path, 0, nullptr, 0, nullptr, &res);
+        log.line("  load %s handle=0x%08x res=0x%08x", path, unsigned(h), unsigned(res));
+        if (h > 0 && save_count < 8) save_handles[save_count++] = h;
+    }
+    {
+        int handles[256];
+        size_t count = 0;
+        if (sceKernelGetModuleList(handles, 256, &count) == 0) {
+            for (size_t i = 0; i < count && save_count < 8; ++i) {
+                ModuleInfo info{};
+                info.size = sizeof(info);
+                if (sceKernelGetModuleInfo(handles[i], &info) == 0 && std::strstr(info.name, "SaveData")) {
+                    log.line("  loaded %s handle=0x%08x", info.name, unsigned(handles[i]));
+                    save_handles[save_count++] = handles[i];
+                }
+            }
+        }
+    }
+    void *mount3_addr = nullptr;
+    for (const char *n : names) {
+        for (int h = 0; h < save_count; ++h) {
+            void *addr = nullptr;
+            const int drc = sceKernelDlsym(save_handles[h], n, &addr);
+            log.line("  dlsym 0x%08x %s rc=0x%08x addr=%p", unsigned(save_handles[h]), n, unsigned(drc), addr);
+            if (drc == 0 && addr && !mount3_addr && std::strcmp(n, "sceSaveDataMount3") == 0) mount3_addr = addr;
+        }
+    }
     uint8_t init_params[64] = {};
-    log.line("  initialize3(null) rc=0x%08x", unsigned(sceSaveDataInitialize3(nullptr)));
+    const int init_null = sceSaveDataInitialize3(nullptr);
+    log.line("  initialize3(null) rc=0x%08x", unsigned(init_null));
     log.line("  initialize3(zeroed) rc=0x%08x", unsigned(sceSaveDataInitialize3(init_params)));
     SaveDirName dir{};
     std::strncpy(dir.data, "GODOTPS5PROBE", sizeof(dir.data) - 1);
@@ -329,6 +407,37 @@ String savedata_probe() {
             if (rc == 0) break;
         }
         if (rc == 0) break;
+    }
+    if (rc != 0) {
+        // The PS5 layout: Mount2 routes through Mount3, which takes system blocks and a resource id.
+        using Mount3Fn = int (*)(const SaveMount3 *, SaveMountResult *);
+        // Imported directly the call ends the process with no signal while the save service refuses
+        // this process (initialize3(NULL) fails), so it is made only once that succeeds.
+        const Mount3Fn mount3 = mount3_addr ? reinterpret_cast<Mount3Fn>(mount3_addr)
+                                            : (init_null == 0 ? &sceSaveDataMount3 : nullptr);
+        log.line("  mount3 at %p", mount3_addr);
+        const uint64_t system_blocks[] = { ~0ull, 0 };   // -1: the default, required above SDK 5
+        const uint32_t modes3[] = { 0x20u, 0x22u, 0x26u, 0x02u };
+        for (int i = 0; mount3 && i < 4 && rc != 0; ++i) {
+            for (const uint64_t b : blocks) {
+                for (const uint64_t sb : system_blocks) {
+                    SaveMount3 m{};
+                    m.user_id = user;
+                    m.dir_name = &dir;
+                    m.blocks = b;
+                    m.system_blocks = sb;
+                    m.mount_mode = modes3[i];
+                    r = SaveMountResult{};
+                    log.line("  mount3 call mode=0x%02x blocks=%llu sys=%llu", modes3[i], (unsigned long long)b, (unsigned long long)sb);
+                    rc = mount3(&m, &r);
+                    log.line("  mount3 mode=0x%02x blocks=%llu sys=%llu rc=0x%08x point=%.16s status=%u required=%llu",
+                             modes3[i], (unsigned long long)b, (unsigned long long)sb, unsigned(rc), r.mount_point.data,
+                             r.mount_status, (unsigned long long)r.required_blocks);
+                    if (rc == 0) break;
+                }
+                if (rc == 0) break;
+            }
+        }
     }
     if (rc != 0) return log.text;
     const std::string file = std::string(r.mount_point.data) + "/probe.txt";

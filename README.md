@@ -39,6 +39,10 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
   `--wrap=pthread_create`); with 64 KiB, Jolt's physics jobs crashed the game at random.
 - **Crash report**: a crash writes the signal, the faulting address and a backtrace to the title's
   `gles3-stderr.log`, with the anchor address that maps them to the linked ELF.
+- **System events**: the PS button menu (or any system UI) over the game sends
+  `NOTIFICATION_APPLICATION_FOCUS_OUT`, and `FOCUS_IN` once it closes, as a desktop window losing focus
+  does: pause there. The system's resume event sends `NOTIFICATION_APPLICATION_RESUMED` (not yet seen on
+  hardware); other events are logged as `SYSTEM_EVENT`.
 - **Release engine** (`template_release`, no engine debug checks) by default. `GODOT_TARGET=template_debug`
   builds the debug engine.
 - **Clean boot**: the system splash (your `pic1`) stays up until Godot's first frame, and the boot frame is
@@ -54,7 +58,7 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 - **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio, the DualSense and the keyboard.
 - **`samples/module-check`**: one check per module (images and an MP3 decoded from bytes, a GLB loaded, a
   Theora video, a navigation path, a Jolt body falling and sleeping, a local ENet connection, an HTTPS request
-  and more), shown on screen and written to `user://module_check.log`.
+  and more), shown on screen and written to `user://module_check.log`, followed by the system events it gets.
 - **`samples/godots-playground`**: *Godot's Playground*, a small island where the Godot robot runs, jumps,
   hovers and punches crates for gears, with one station for each thing the DualSense does: an R2 spring that
   stiffens as you wind it, footsteps that rumble differently on sand, planks, metal and ice, a tilt maze on
@@ -81,7 +85,8 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | Text | full text server: HarfBuzz shaping, bidi, ICU (Arabic, Hebrew, Indic scripts) |
 | Network | HTTPS (`HTTPRequest`, mbedTLS), WebSocket and ENet, confirmed on hardware |
 | Video | Theora (`.ogv`) through `VideoStreamPlayer` |
-| Not available | trophies, PSN, system save data, suspend / resume, HDR output, C# |
+| System | focus out / in under the system UI, confirmed on hardware; resume after a suspend not yet seen |
+| Not available | trophies, PSN, system save data, HDR output, C# |
 | Performance | depends on draw calls and shadows; keep both in check for 60 fps. |
 
 ## Native features
@@ -110,21 +115,18 @@ if ps5:
 
 Saves use `user://`: plain files that stay between runs. A game app keeps all its files in its own
 folder, `/data/<TITLE_ID>/` (`user://` is `/data/<TITLE_ID>/userdata/`, the logs are next to it); the
-runtime app keeps the shared `/data/GodotPS5/`, with `user://` in `userdata/<project name>/`. Native system save data (`sceSaveData`) and trophies are not available to homebrew:
-trophies need a trophy pack signed by Sony.
+runtime app keeps the shared `/data/GodotPS5/`, with `user://` in `userdata/<project name>/`. Native
+system save data (`sceSaveData`) is not available: the save data service refuses a homebrew process
+(what was tried is in [docs/savedata.md](docs/savedata.md)). Trophies need a trophy pack signed by Sony.
 
 ## Roadmap
 
 These are the steps towards a complete port. Each item lands once it works on hardware.
 
-- [ ] Confirm HTTPS (mbedTLS and the system certificates) against a real server.
 - [ ] DualSense HD haptics (audio-driven vibration), and the multi-position trigger modes the console refuses.
-- [ ] Native system save data: `sceSaveDataMount2` still answers "invalid parameter" (see `PS5.savedata_probe()`).
+- [ ] Native system save data: the service refuses homebrew processes ([docs/savedata.md](docs/savedata.md)).
 - [ ] Performance: profile the GLES3 path and batch draw calls; a performance guide for 3D games.
-- [ ] More modules, each verified on hardware: navigation, glTF at runtime, JPG / SVG at runtime, MP3,
-      ENet multiplayer, CSG / GridMap.
-- [ ] `user://` and saves: a documented, persistent location per title.
-- [ ] Suspend / resume and system events.
+- [ ] Resume after a suspend: confirm `NOTIFICATION_APPLICATION_RESUMED` on hardware.
 - [ ] CI: the build in GitHub Actions with release artifacts, as tmp_lap does.
 
 Contributions and hardware reports are welcome: please open an issue with the console firmware, the log
@@ -188,6 +190,15 @@ python3 tools/prospero_upload.py <console-ip> build/MyGame.exfat /data/homebrew/
 
 `prospero_upload.py` talks to [ProsperoMgr](https://github.com/notmaj0r/ProsperoMgr) on port 7070. FTP or
 any other file manager works too.
+
+To test without touching the console, `tools/ps5_cycle.py` does the whole round through ProsperoMgr:
+it closes the running title, uploads the image, launches the title (retrying while ShadowMount+
+remounts the new image), waits for a line in a log, closes the title and prints the log:
+
+```sh
+python3 tools/ps5_cycle.py --host <console-ip> --title PPSA90001 --image build/MyGame.exfat \
+    --log /data/PPSA90001/userdata/game.log --until "DONE"
+```
 
 ## Godot's Playground
 

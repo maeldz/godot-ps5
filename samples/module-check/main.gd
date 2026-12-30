@@ -67,6 +67,20 @@ func _line(t: String) -> void:
 		_log.flush()
 
 
+# System events: the PS button menu over the game is a focus change, a resume from the home screen
+# an application resume. Shown as they come, after the checks.
+func _notification(what: int) -> void:
+	var names := {
+		NOTIFICATION_APPLICATION_FOCUS_OUT: "focus out (system UI over the game)",
+		NOTIFICATION_APPLICATION_FOCUS_IN: "focus in (system UI closed)",
+		NOTIFICATION_APPLICATION_PAUSED: "paused",
+		NOTIFICATION_APPLICATION_RESUMED: "resumed",
+	}
+	if what in names and _list:
+		_line("EVENT " + names[what])
+		_list.append_text("[color=#8ab4f8]EVENT[/color]  %s\n" % names[what])
+
+
 func _step(name: String) -> void:
 	_line("START " + name)
 

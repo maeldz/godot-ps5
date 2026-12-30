@@ -29,6 +29,9 @@ class DisplayServerPS5 final : public DisplayServerHeadless {
     ps5_native::Ime ime;
     bool ime_multiline = false;
     uint64_t ime_closed_msec = 0; // when the dialog last closed: see virtual_keyboard_show
+    bool system_ui_overlaid = false;
+    bool system_status_logged = false;
+    void poll_system();
     void send_key(Key p_key, char32_t p_unicode, bool p_ctrl = false);
     void type_text(const String &p_text);
 
