@@ -58,7 +58,8 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 - **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio, the DualSense and the keyboard.
 - **`samples/module-check`**: one check per module (images and an MP3 decoded from bytes, a GLB loaded, a
   Theora video, a navigation path, a Jolt body falling and sleeping, a local ENet connection, an HTTPS request
-  and more), shown on screen and written to `user://module_check.log`, followed by the system events it gets.
+  and more), shown on screen and written to `user://module_check.log`, followed by the system events it gets
+  and a haptics test on the face buttons.
 - **`samples/godots-playground`**: *Godot's Playground*, a small island where the Godot robot runs, jumps,
   hovers and punches crates for gears, with one station for each thing the DualSense does: an R2 spring that
   stiffens as you wind it, footsteps that rumble differently on sand, planks, metal and ice, a tilt maze on
@@ -81,7 +82,7 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | Renderer | Compatibility (GLES3) only. Forward+ / Mobile need Vulkan, which is not available here. |
 | 3D, 3D physics | working (see [Godot's Playground](#godots-playground)); Godot Physics or Jolt |
 | Audio | AudioOut driver of the port; Ogg Vorbis, MP3 and WAV |
-| Input | DualSense: buttons, sticks, triggers, rumble, light bar, adaptive triggers (modes 0-3), touchpad, accelerometer, gyroscope, speaker and microphone. No HD haptics yet. |
+| Input | DualSense: buttons, sticks, triggers, rumble, light bar, adaptive triggers (modes 0-3), touchpad, accelerometer, gyroscope, speaker, microphone and HD haptics. |
 | Text | full text server: HarfBuzz shaping, bidi, ICU (Arabic, Hebrew, Indic scripts) |
 | Network | HTTPS (`HTTPRequest`, mbedTLS), WebSocket and ENet, confirmed on hardware |
 | Video | Theora (`.ogv`) through `VideoStreamPlayer` |
@@ -100,6 +101,7 @@ Through Godot's own APIs, so the same code runs on other platforms:
 | Adaptive triggers | `PS5.trigger_feedback(PS5.TRIGGER_L2, position, strength)`, `trigger_weapon`, `trigger_vibration`, `trigger_off`. The console refuses the multi-position and slope modes; `trigger_slope` and `trigger_feedback_zones` approximate them with feedback. |
 | Touchpad | `PS5.get_touchpad()`: up to two fingers, `{"id", "position"}` with positions 0-1; the click is `JOY_BUTTON_TOUCHPAD` |
 | Pad speaker | Anything on the `PadSpeaker` bus plays from the DualSense. The engine creates that bus if the project has none, mutes it on the TV and captures it for the pad. |
+| HD haptics | Anything on the `Haptics` bus drives the DualSense's two actuators: the left channel the left one, the right channel the right one (a low sine is a heavy thud, a higher one a light buzz, short bursts a texture). The engine creates the bus as it does `PadSpeaker`. While the bus plays the pad is in its haptics mode, and `Input.start_joy_vibration` has no effect; 0.3 s after it falls silent the pad is back on the classic motors. |
 | Microphone | `AudioStreamMicrophone` (project setting `audio/driver/enable_input`): the pad's microphone, or a headset plugged into it. |
 | Light bar | `Input.set_joy_light(0, color)` |
 | Accelerometer, gyroscope | `Input.set_joy_motion_sensors_enabled(0, true)`, then `Input.get_joy_accelerometer(0)` / `get_joy_gyroscope(0)` |
@@ -123,7 +125,7 @@ system save data (`sceSaveData`) is not available: the save data service refuses
 
 These are the steps towards a complete port. Each item lands once it works on hardware.
 
-- [ ] DualSense HD haptics (audio-driven vibration), and the multi-position trigger modes the console refuses.
+- [ ] The multi-position adaptive trigger modes (4 and 5), which the console refuses.
 - [ ] Native system save data: the service refuses homebrew processes ([docs/savedata.md](docs/savedata.md)).
 - [ ] Performance: profile the GLES3 path and batch draw calls; a performance guide for 3D games.
 - [ ] Resume after a suspend: confirm `NOTIFICATION_APPLICATION_RESUMED` on hardware.

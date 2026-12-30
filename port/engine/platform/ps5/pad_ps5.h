@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
 
@@ -77,8 +78,13 @@ struct TouchPoint {
 
 class Features;
 
+// Until when (OS ticks, usec) the "Haptics" bus carries a signal: the audio thread sets it, and the pad
+// holds the DualSense in its haptics mode until then (Bridge::poll).
+extern std::atomic<uint64_t> haptics_until_usec;
+
 class Bridge {
     int handle = -1;
+    int vibration_mode = -1; // as last set on the pad
     int initial_user = -1;
     int retry_ticks = 0;
     bool user_service_owned = false;

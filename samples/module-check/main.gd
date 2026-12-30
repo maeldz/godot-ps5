@@ -147,6 +147,7 @@ func _run() -> void:
 	var bad := _results.filter(func(r): return not r[0]).size()
 	_line("DONE %d passed, %d failed" % [_results.size() - bad, bad])
 	_list.append_text("\n[b]%d passed, %d failed[/b]\n" % [_results.size() - bad, bad])
+	_start_haptics()
 
 
 func _check_text() -> void:
@@ -403,3 +404,68 @@ func _check_https() -> void:
 	var res: Array = await http.request_completed
 	_report(res[0] == HTTPRequest.RESULT_SUCCESS and res[1] == 200, "mbedtls https",
 			"godotengine.org: result %d, HTTP %d, %d bytes" % [res[0], res[1], (res[3] as PackedByteArray).size()])
+
+
+# Haptics, by hand: on the PS5 the "Haptics" bus drives the DualSense's two actuators (left channel the left
+# one, right channel the right one); elsewhere it is a muted bus.
+var _haptics: AudioStreamGeneratorPlayback
+var _tone := 0 # 0 none, 1 low left, 2 high right, 3 texture
+var _phase := 0.0
+var _tone_left := 0.0
+
+
+func _start_haptics() -> void:
+	if AudioServer.get_bus_index("Haptics") < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Haptics")
+		AudioServer.set_bus_mute(AudioServer.bus_count - 1, true)
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = 48000
+	gen.buffer_length = 0.1
+	var player := AudioStreamPlayer.new()
+	player.stream = gen
+	player.bus = "Haptics"
+	add_child(player)
+	player.play()
+	_haptics = player.get_stream_playback()
+	_list.append_text("\n[b]Haptics[/b]: ✕ low left · □ high right · ○ texture · △ classic rumble\n")
+
+
+func _input(event: InputEvent) -> void:
+	if not _haptics or not event is InputEventJoypadButton or not event.pressed:
+		return
+	match event.button_index:
+		JOY_BUTTON_A: _tone = 1
+		JOY_BUTTON_X: _tone = 2
+		JOY_BUTTON_B: _tone = 3
+		JOY_BUTTON_Y:
+			Input.start_joy_vibration(0, 0.6, 0.6, 0.4)
+			_line("HAPTICS classic rumble")
+			return
+		_: return
+	_tone_left = 0.4
+	_line("HAPTICS tone %d" % _tone)
+
+
+func _physics_process(delta: float) -> void:
+	if not _haptics:
+		return
+	_tone_left -= delta
+	for i in _haptics.get_frames_available():
+		var l := 0.0
+		var r := 0.0
+		if _tone_left > 0.0:
+			match _tone:
+				1:
+					_phase += 80.0 / 48000.0
+					l = sin(_phase * TAU) * 0.9
+				2:
+					_phase += 200.0 / 48000.0
+					r = sin(_phase * TAU) * 0.9
+				3:
+					_phase += 1.0 / 48000.0
+					var pulse := 1.0 if fmod(_phase * 25.0, 1.0) < 0.3 else 0.0
+					l = sin(_phase * TAU * 150.0) * pulse * 0.8
+					r = l
+		_haptics.push_frame(Vector2(l, r))
+

@@ -121,7 +121,10 @@ void OS_PS5::run() {
     {
         // The DualSense speaker, once the project's buses exist.
         int user = -1;
-        if (sceUserServiceGetInitialUser(&user) == 0) audio_driver.setup_pad_speaker(user);
+        if (sceUserServiceGetInitialUser(&user) == 0) {
+            audio_driver.setup_pad_speaker(user);
+            audio_driver.setup_pad_haptics(user);
+        }
     }
 #endif
     main_loop->initialize();

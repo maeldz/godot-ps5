@@ -40,8 +40,10 @@ ps5_pad::Bridge *active_bridge = nullptr;
 } // namespace
 
 namespace ps5_pad {
-// The classic two-motor rumble (the other mode is the DualSense's haptics).
+// The classic two-motor rumble, and the haptics: the vibration audio port drives the two actuators.
+constexpr int kVibrationModeAdvanced = 1;
 constexpr int kVibrationModeCompatible = 2;
+std::atomic<uint64_t> haptics_until_usec{0};
 constexpr float kGravity = 9.80665f;
 
 // What Input may ask of the DualSense: rumble, light bar, motion sensors.
@@ -137,6 +139,7 @@ void Bridge::poll() {
         handle = scePadOpen(initial_user, 0, 0, nullptr);
         if (handle < 0) return;
         const int mode = scePadSetVibrationMode(handle, kVibrationModeCompatible);
+        vibration_mode = kVibrationModeCompatible;
         std::fprintf(stderr, "[GodotPS5 PAD] PAD_OPEN handle=%d vibration_mode=0x%x\n", handle, unsigned(mode));
         if (motion_enabled) scePadSetMotionSensorState(handle, true);
         vibration_timestamp = 0;
@@ -145,6 +148,18 @@ void Bridge::poll() {
         connected = false;
         last_buttons = 0;
         std::memset(last_axes, 0, sizeof(last_axes));
+    }
+
+    {
+        // Haptics while the "Haptics" bus plays, the motors (Input.start_joy_vibration) otherwise.
+        const int want = OS::get_singleton()->get_ticks_usec() < haptics_until_usec.load(std::memory_order_relaxed)
+                ? kVibrationModeAdvanced : kVibrationModeCompatible;
+        if (want != vibration_mode) {
+            const int rc = scePadSetVibrationMode(handle, want);
+            std::fprintf(stderr, "[GodotPS5 PAD] VIBRATION_MODE %s rc=0x%x\n",
+                         want == kVibrationModeAdvanced ? "haptics" : "motors", unsigned(rc));
+            vibration_mode = want;
+        }
     }
 
     RawReport samples[32]{};

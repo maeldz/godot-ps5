@@ -4,6 +4,7 @@
 // Requires libSceAudioOut.so import stub from public ps5-payload-sdk.
 // Header signatures follow the tested PS5 SDK audio probe; no binary blobs.
 #include "audio_driver_ps5.h"
+#include "pad_ps5.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include <cstdint>
@@ -30,6 +31,32 @@ namespace {
 constexpr int PORT_PAD_SPEAKER = 4;  // SCE_AUDIO_OUT_PORT_TYPE_PADSPK
 constexpr int FORMAT_S16_MONO = 0;
 constexpr const char *PAD_SPEAKER_BUS = "PadSpeaker";
+constexpr int PORT_PAD_VIBRATION = 10; // the DualSense's vibration audio port (haptics)
+constexpr int FORMAT_S16_STEREO_ = 1;
+constexpr const char *HAPTICS_BUS = "Haptics";
+constexpr uint64_t HAPTICS_HOLD_USEC = 300000; // stay in haptics mode this long after the last signal
+
+// A bus muted on the TV whose output an AudioEffectCapture collects (created when the project has none).
+Ref<AudioEffectCapture> capture_bus(const char *p_name, int &r_bus) {
+    AudioServer *server = AudioServer::get_singleton();
+    r_bus = server->get_bus_index(p_name);
+    if (r_bus < 0) {
+        server->add_bus();
+        r_bus = server->get_bus_count() - 1;
+        server->set_bus_name(r_bus, p_name);
+    }
+    // Effects run before the bus volume: a muted bus is still captured, and stays off the TV.
+    server->set_bus_mute(r_bus, true);
+    for (int i = 0; i < server->get_bus_effect_count(r_bus); ++i) {
+        Ref<AudioEffectCapture> c = server->get_bus_effect(r_bus, i);
+        if (c.is_valid()) return c;
+    }
+    Ref<AudioEffectCapture> c;
+    c.instantiate();
+    c->set_buffer_length(0.1f);
+    server->add_bus_effect(r_bus, c);
+    return c;
+}
 }
 
 Error AudioDriverPS5::init() {
@@ -125,24 +152,8 @@ void AudioDriverPS5::thread_main(void *userdata) {
 
 void AudioDriverPS5::setup_pad_speaker(int p_user) {
     if (speaker_thread.is_started() || p_user < 0) return;
-    AudioServer *server = AudioServer::get_singleton();
-    int bus = server->get_bus_index(PAD_SPEAKER_BUS);
-    if (bus < 0) {
-        server->add_bus();
-        bus = server->get_bus_count() - 1;
-        server->set_bus_name(bus, PAD_SPEAKER_BUS);
-    }
-    // Effects run before the bus volume: a muted bus is still captured, and stays off the TV.
-    server->set_bus_mute(bus, true);
-    for (int i = 0; i < server->get_bus_effect_count(bus); ++i) {
-        Ref<AudioEffectCapture> c = server->get_bus_effect(bus, i);
-        if (c.is_valid()) speaker_capture = c;
-    }
-    if (speaker_capture.is_null()) {
-        speaker_capture.instantiate();
-        speaker_capture->set_buffer_length(0.1f);
-        server->add_bus_effect(bus, speaker_capture);
-    }
+    int bus = -1;
+    speaker_capture = capture_bus(PAD_SPEAKER_BUS, bus);
     speaker_handle = sceAudioOutOpen(p_user, PORT_PAD_SPEAKER, 0, BLOCK_FRAMES, MIX_RATE, FORMAT_S16_MONO);
     print_line(vformat("GODOT_PS5_PAD_SPEAKER_OPEN user=0x%x handle=%d bus=%d", p_user, speaker_handle, bus));
     if (speaker_handle < 0) {
@@ -168,6 +179,45 @@ void AudioDriverPS5::speaker_main(void *userdata) {
         }
         // Blocks for one block of audio: the pad paces this thread.
         if (sceAudioOutOutput(driver->speaker_handle, mono) < 0) OS::get_singleton()->delay_usec(5000);
+    }
+}
+
+void AudioDriverPS5::setup_pad_haptics(int p_user) {
+    if (haptics_thread.is_started() || p_user < 0) return;
+    int bus = -1;
+    haptics_capture = capture_bus(HAPTICS_BUS, bus);
+    haptics_handle = sceAudioOutOpen(p_user, PORT_PAD_VIBRATION, 0, BLOCK_FRAMES, MIX_RATE, FORMAT_S16_STEREO_);
+    print_line(vformat("GODOT_PS5_PAD_HAPTICS_OPEN user=0x%x handle=%d bus=%d", p_user, haptics_handle, bus));
+    if (haptics_handle < 0) {
+        haptics_handle = -1;
+        return;
+    }
+    haptics_thread.start(&AudioDriverPS5::haptics_main, this);
+}
+
+void AudioDriverPS5::haptics_main(void *userdata) {
+    auto *driver = static_cast<AudioDriverPS5 *>(userdata);
+    int16_t stereo[BLOCK_FRAMES * 2];
+    while (!driver->exiting.is_set()) {
+        const Ref<AudioEffectCapture> &capture = driver->haptics_capture;
+        float peak = 0.0f;
+        if (capture.is_valid() && capture->get_frames_available() >= BLOCK_FRAMES) {
+            const PackedVector2Array frames = capture->get_buffer(BLOCK_FRAMES);
+            for (int i = 0; i < BLOCK_FRAMES; ++i) {
+                const float l = CLAMP(frames[i].x, -1.0f, 1.0f), r = CLAMP(frames[i].y, -1.0f, 1.0f);
+                peak = MAX(peak, MAX(Math::abs(l), Math::abs(r)));
+                stereo[i * 2] = int16_t(l * 32767.0f);
+                stereo[i * 2 + 1] = int16_t(r * 32767.0f);
+            }
+        } else {
+            std::memset(stereo, 0, sizeof(stereo));
+        }
+        if (peak > 0.001f) {
+            ps5_pad::haptics_until_usec.store(OS::get_singleton()->get_ticks_usec() + HAPTICS_HOLD_USEC,
+                                              std::memory_order_relaxed);
+        }
+        // Blocks for one block of audio: the pad paces this thread.
+        if (sceAudioOutOutput(driver->haptics_handle, stereo) < 0) OS::get_singleton()->delay_usec(5000);
     }
 }
 
@@ -238,7 +288,12 @@ void AudioDriverPS5::finish() {
         thread.wait_to_finish();
     }
     if (speaker_thread.is_started()) speaker_thread.wait_to_finish();
+    if (haptics_thread.is_started()) haptics_thread.wait_to_finish();
     input_stop();
+    if (haptics_handle >= 0) {
+        sceAudioOutClose(haptics_handle);
+        haptics_handle = -1;
+    }
     if (speaker_handle >= 0) {
         sceAudioOutClose(speaker_handle);
         speaker_handle = -1;

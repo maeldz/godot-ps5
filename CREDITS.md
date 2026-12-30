@@ -21,6 +21,9 @@ from the people and projects below. Thank you.
 - **[ps5-payload-dev](https://github.com/ps5-payload-dev)**: the PS5 payload [SDK](https://github.com/ps5-payload-dev/sdk)
   and [elfldr](https://github.com/ps5-payload-dev/elfldr).
 - **FGG-XSense / Ghostcontrol research**: the controller bridge in PS5-DevBridge derives from it.
+- **ProsperoEden** (BlackBearReloaded) and **[XPSemu](https://github.com/ZiZc3/XPSemu)**: how the DualSense's
+  HD haptics are reached (the pad's vibration audio port, type 10, with the pad in vibration mode 1); the
+  port's haptics bus is its own code.
 - **[zlib](https://github.com/madler/zlib)**: Jean-loup Gailly and Mark Adler (release download used by the
   native dependencies).
 

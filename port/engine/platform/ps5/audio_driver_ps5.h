@@ -30,6 +30,12 @@ class AudioDriverPS5 final : public AudioDriver {
     Thread speaker_thread;
     Ref<AudioEffectCapture> speaker_capture;
     int speaker_handle = -1;
+    // The DualSense haptics: what the "Haptics" bus plays (muted on the TV) drives the two actuators,
+    // left channel the left one, right channel the right one.
+    static void haptics_main(void *userdata);
+    Thread haptics_thread;
+    Ref<AudioEffectCapture> haptics_capture;
+    int haptics_handle = -1;
     // The microphone (the pad's, or a headset on it), for AudioStreamMicrophone.
     static void mic_main(void *userdata);
     Thread mic_thread;
@@ -49,6 +55,7 @@ public:
     void finish() override;
     // Called once the project's bus layout is loaded (OS_PS5::run).
     void setup_pad_speaker(int p_user);
+    void setup_pad_haptics(int p_user);
     Error input_start() override;
     Error input_stop() override;
     int get_input_mix_rate() const override { return mic_rate; }
