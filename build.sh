@@ -13,13 +13,21 @@ GODOT_TAG=4.7.2-stable
 
 TITLE_ID=${TITLE_ID:-PPSA99860}
 CONTENT_TAIL=${CONTENT_TAIL:-GODOTPS5RUNTIME0}   # 16 characters
-TITLE_NAME=${TITLE_NAME:-"Godot PS5"}
+TITLE_NAME=${TITLE_NAME:-}   # default: the bundled project's name, or "Godot PS5"
 JOBS=${BUILD_JOBS:-4}
 BUNDLED_PCK=${BUNDLED_PCK:-}
 GODOT_TARGET=${GODOT_TARGET:-template_release}
 OTHER_TARGET=$([[ $GODOT_TARGET == template_release ]] && echo template_debug || echo template_release)
 [[ $TITLE_ID =~ ^PPSA[0-9]{5}$ ]] || { echo "TITLE_ID must be PPSA + 5 digits" >&2; exit 1; }
 [[ ${#CONTENT_TAIL} == 16 ]] || { echo "CONTENT_TAIL must be 16 characters" >&2; exit 1; }
+if [[ -z $TITLE_NAME ]]; then
+  if [[ -n $BUNDLED_PCK && -f $REPO/games/$BUNDLED_PCK ]]; then
+    TITLE_NAME=$(python3 $REPO/scripts/pck_name.py $REPO/games/$BUNDLED_PCK)
+  else
+    TITLE_NAME="Godot PS5"
+  fi
+fi
+echo "title name: $TITLE_NAME"
 
 step() { printf '\n==> %s\n' "$*"; }
 

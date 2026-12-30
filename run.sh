@@ -3,7 +3,7 @@
 # named volume godot-ps5-work, so later runs are incremental (the first one takes 20-40 minutes).
 #
 #   bash run.sh                                  runtime app: runs the .pck named in /data/GodotPS5/launch.txt
-#   TITLE_ID=PPSA90001 CONTENT_TAIL=MYGAME0000000001 TITLE_NAME="My Game" BUNDLED_PCK=MyGame.pck bash run.sh
+#   TITLE_ID=PPSA90001 CONTENT_TAIL=MYGAME0000000001 BUNDLED_PCK=MyGame.pck bash run.sh   (name: the project's)
 #                                                game app: runs /app0/assets/godot/MyGame.pck
 #
 # BUILD_JOBS (default 4), BUILD_CPUS (default 4) and BUILD_MEMORY (default 6g) cap the build;
