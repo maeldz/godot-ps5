@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Godot 4.7.2 for PS5 homebrew, with 3D. Runs inside the container (see run.sh).
+# Godot 4.7.2 for PS5 homebrew. Runs inside the container (see run.sh).
 #
 # Reproduces the native-ps5-build job of Yahballon/tmp_lap (the engine of PS5_Godot v0.2.10) at pinned
-# commits, applies patches/ and builds the module set "3d" (3D, 3D physics, Vorbis/Ogg, WebP, regex,
+# commits, applies patches/ and builds the module set "game" (2D and 3D, both physics engines, Vorbis/Ogg, WebP, regex,
 # WebSocket + mbedTLS, noise). Output: out/<TITLE_ID>.zip, an app folder for /data/homebrew.
 set -euo pipefail
 W=/work
@@ -14,8 +14,8 @@ DEVBRIDGE_COMMIT=ce6178ed7b7668a4686e5368971ca567b33d394b
 GODOT_TAG=4.7.2-stable
 
 TITLE_ID=${TITLE_ID:-PPSA99860}
-CONTENT_TAIL=${CONTENT_TAIL:-GODOTPS53DRUNTIM}   # 16 characters
-TITLE_NAME=${TITLE_NAME:-"Godot PS5 3D"}
+CONTENT_TAIL=${CONTENT_TAIL:-GODOTPS5RUNTIME0}   # 16 characters
+TITLE_NAME=${TITLE_NAME:-"Godot PS5"}
 JOBS=${BUILD_JOBS:-4}
 BUNDLED_PCK=${BUNDLED_PCK:-}
 GODOT_TARGET=${GODOT_TARGET:-template_release}
@@ -79,7 +79,7 @@ test -s "$SDK/target/lib/libSceAudioOut.so"
 
 step "engine ($GODOT_TARGET, scons -j$JOBS)"
 env GODOT_TARGET=$GODOT_TARGET GODOT_SOURCE=$W/godot PS5_PAYLOAD_SDK=$SDK PS5_CLANG=clang-18 BUILD_JOBS=$JOBS \
-    GODOT_MODULE_SET=3d GODOT_PS5_GLES3_ARCHIVES=1 GODOT_PS5_DISPLAY_EXPERIMENT=1 GODOT_PS5_NATIVE_GLES3=1 \
+    GODOT_MODULE_SET=game GODOT_PS5_GLES3_ARCHIVES=1 GODOT_PS5_DISPLAY_EXPERIMENT=1 GODOT_PS5_NATIVE_GLES3=1 \
     GODOT_PS5_M17_PHASE_PROFILE=1 GODOT_PS5_M24_RENDER_STAGES=1 GODOT_PS5_M25_VIEWPORT_STAGES=1 \
     GODOT_PS5_AUDIOOUT=1 \
     bash $W/godot-ps5/scripts/build-engine.sh

@@ -4,8 +4,8 @@
                    disable_xr=yes
                    disable_advanced_gui=yes)
      ;;
-+  3d)
-+    # 3D set: the smoke set plus 3D, 3D physics and the modules a typical 3D game needs.
++  game)
++    # Game set: 2D and 3D, both physics engines and the modules games use, all built and run on PS5.
 +    module_flags=(modules_enabled_by_default=no
 +                  module_gdscript_enabled=yes
 +                  module_text_server_fb_enabled=yes module_text_server_adv_enabled=no
@@ -22,7 +22,7 @@
      ;;
    *)
 -    echo 'GODOT_MODULE_SET must be smoke or full' >&2
-+    echo 'GODOT_MODULE_SET must be smoke, 3d or full' >&2
++    echo 'GODOT_MODULE_SET must be smoke, game or full' >&2
      exit 2
      ;;
  esac

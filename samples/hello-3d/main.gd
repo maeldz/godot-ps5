@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 extends Node3D
-## Godot PS5 3D sample: a lit floor, a robot you drive with the left stick, crates with real physics,
+## Godot PS5 sample: a lit floor, a robot you drive with the left stick, crates with real physics,
 ## a sound made in code and a text field for the on-screen keyboard.
 ##   left stick move   right stick turn the camera   cross drop a crate   square beep
 ##   OPTIONS name panel (D-pad to the field, cross opens the keyboard, R1 OK)

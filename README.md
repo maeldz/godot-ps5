@@ -1,8 +1,8 @@
-# Godot PS5 3D
+# Godot PS5
 
-Godot 4.7.2 with **3D** for PS5 homebrew: a reproducible build of the community Godot PS5 port with the
-3D renderer, 3D physics and the modules a 3D game needs. It also has the tools to ship a Godot game as
-its own app on the home screen. This build runs a complete 3D game, [Rage Machines](#rage-machines),
+Godot 4.7.2 for PS5 homebrew. It sets out to be the most complete community port of Godot to the PS5:
+the whole engine a game needs, 2D and 3D, built reproducibly from pinned sources, with the tools to ship a
+Godot game as its own app on the home screen. It runs a complete 3D game, [Rage Machines](#rage-machines),
 on a PS5.
 
 > **Homebrew only.** This runs on a jailbroken PS5 you own, through the community payload SDK. It is not
@@ -21,8 +21,9 @@ Compatibility renderer on the community PS5 OpenGL stack). Its release build is 
 modules beyond GDScript and text). This repository builds the same engine, from the same pinned sources
 and toolchain, with:
 
-- **Module set `3d`**: 3D, Godot Physics 3D and 2D, Vorbis/Ogg, WebP, RegEx, WebSocket + mbedTLS, noise,
-  FreeType ([patches/0002](patches/0002-module-set-3d-and-release-target.patch)).
+- **Module set `game`**: 2D and 3D, Godot Physics 2D and 3D, Vorbis/Ogg, WebP, RegEx, WebSocket + mbedTLS,
+  noise, FreeType ([patches/0002](patches/0002-module-set-game-and-release-target.patch)). Every module in
+  it is built and run on PS5 hardware.
 - **Release engine** (`template_release`, no engine debug checks) by default. `GODOT_TARGET=template_debug`
   builds the debug engine.
 - **Clean boot**: the system splash (your `pic1`) stays up until Godot's first frame, and the boot frame is
@@ -51,13 +52,29 @@ and toolchain, with:
 | Not available | trophies, PSN, system save data, system keyboard, suspend / resume, HDR, video, C# |
 | Performance | depends on draw calls; turn shadows off. Rage Machines does not hold 60 fps on every map. |
 
+## Roadmap
+
+These are the steps towards a complete port. Each item lands once it works on hardware.
+
+- [ ] Confirm HTTPS (mbedTLS and the system certificates) against a real server.
+- [ ] DualSense beyond a standard pad: vibration, light bar, touchpad, gyro; adaptive triggers if reachable.
+- [ ] Performance: profile the GLES3 path and batch draw calls; a performance guide for 3D games.
+- [ ] More modules, each verified on hardware: navigation, glTF at runtime, JPG / SVG at runtime, MP3,
+      ENet multiplayer, CSG / GridMap.
+- [ ] `user://` and saves: a documented, persistent location per title.
+- [ ] Suspend / resume and system events.
+- [ ] CI: the build in GitHub Actions with release artifacts, as tmp_lap does.
+
+Contributions and hardware reports are welcome: please open an issue with the console firmware, the log
+files and what you ran.
+
 ## Build
 
 You need Docker (amd64 emulation works on Apple Silicon) and about 10 GB of disk. The first build takes
 20 to 40 minutes, and later ones are incremental.
 
 ```sh
-# Runtime app PPSA99860: runs the pack named in /data/GodotPS5/launch.txt (Godot 4 .pck under
+# Runtime app PPSA99860 "Godot PS5": runs the pack named in /data/GodotPS5/launch.txt (Godot 4 .pck under
 # /data/GodotPS5/games/), or the bundled hello-3d sample when there is none.
 bash run.sh
 
