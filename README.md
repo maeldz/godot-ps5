@@ -1,0 +1,129 @@
+# Godot PS5 3D
+
+Godot 4.7.2 with **3D** for PS5 homebrew: a reproducible build of the community Godot PS5 port with the
+3D renderer, 3D physics and the modules a 3D game needs. It also has the tools to ship a Godot game as
+its own app on the home screen. This build runs a complete 3D game, [Rage Machines](#rage-machines),
+on a PS5.
+
+> **Homebrew only.** This runs on a jailbroken PS5 you own, through the community payload SDK. It is not
+> affiliated with or endorsed by Sony Interactive Entertainment, and no Sony SDK, firmware or proprietary
+> file is in this repository. For the PlayStation Store you need Sony's approval and the official Godot
+> console port (W4 Consoles, now with the Godot Foundation).
+
+<p>
+<img src="docs/screenshots/rage-machines-home.jpg" width="49%"> <img src="docs/screenshots/rage-machines-garage.jpg" width="49%">
+</p>
+
+## What it adds
+
+[PS5_Godot](https://github.com/Yahballon/PS5_Godot) by YAHBALLON brought Godot 4.7.2 to the PS5 (GLES3 /
+Compatibility renderer on the community PS5 OpenGL stack). Its release build is 2D only (`disable_3d`, no
+modules beyond GDScript and text). This repository builds the same engine, from the same pinned sources
+and toolchain, with:
+
+- **Module set `3d`**: 3D, Godot Physics 3D and 2D, Vorbis/Ogg, WebP, RegEx, WebSocket + mbedTLS, noise,
+  FreeType ([patches/0002](patches/0002-module-set-3d-and-release-target.patch)).
+- **Release engine** (`template_release`, no engine debug checks) by default. `GODOT_TARGET=template_debug`
+  builds the debug engine.
+- **Clean boot**: the system splash (your `pic1`) stays up until Godot's first frame, and the boot frame is
+  black instead of the port's blue test colour ([patches/0001](patches/0001-black-boot-frame-and-splash-until-first-present.patch)).
+- **Game apps**: `BUNDLED_PCK=MyGame.pck` builds an app that runs `/app0/assets/godot/MyGame.pck` with your
+  own title id and name, instead of the runtime that reads `/data/GodotPS5/launch.txt`.
+- **Tools**: a raw exFAT image for ShadowMount+, PS5 home-screen art (icon, background, splash as BC7
+  DDS), and an upload script for ProsperoMgr.
+- **`addons/ps5_keyboard`**: an on-screen keyboard for `LineEdit` (homebrew has no system keyboard).
+- **`samples/hello-3d`**: a small 3D scene with physics, pad control, audio and the keyboard.
+
+<p>
+<img src="docs/screenshots/hello-3d.jpg" width="49%"> <img src="docs/screenshots/hello-3d-keyboard.jpg" width="49%">
+</p>
+
+## Status
+
+| | |
+|---|---|
+| Renderer | Compatibility (GLES3) only. Forward+ / Mobile need Vulkan, which is not available here. |
+| 3D, 3D physics | working (a full 3D game with physics vehicles, see below) |
+| Audio | AudioOut driver of the port, Ogg Vorbis music |
+| Input | DualSense as a standard joypad. No adaptive triggers, haptics, touchpad, gyro or light bar. |
+| Text | fallback text server (no complex scripts like Arabic or Indic) |
+| Network | WebSocket and mbedTLS are built in. HTTPS to a server is not yet confirmed on hardware. |
+| Not available | trophies, PSN, system save data, system keyboard, suspend / resume, HDR, video, C# |
+| Performance | depends on draw calls; turn shadows off. Rage Machines does not hold 60 fps on every map. |
+
+## Build
+
+You need Docker (amd64 emulation works on Apple Silicon) and about 10 GB of disk. The first build takes
+20 to 40 minutes, and later ones are incremental.
+
+```sh
+# Runtime app PPSA99860: runs the pack named in /data/GodotPS5/launch.txt (Godot 4 .pck under
+# /data/GodotPS5/games/), or the bundled hello-3d sample when there is none.
+bash run.sh
+
+# An app for your game: put MyGame.pck in games/ (or add it later with tools/make_exfat_image.sh).
+TITLE_ID=PPSA90001 CONTENT_TAIL=MYGAME0000000001 TITLE_NAME="My Game" BUNDLED_PCK=MyGame.pck bash run.sh
+```
+
+The app is in `out/<TITLE_ID>.zip`. `TITLE_ID` is `PPSA` and 5 digits, and `CONTENT_TAIL` has 16 characters.
+`BUILD_JOBS`, `BUILD_CPUS` and `BUILD_MEMORY` cap the build (default 4 / 4 / 6g).
+
+What `build.sh` does:
+
+1. fetches [tmp_lap](https://github.com/Yahballon/tmp_lap) at the M26 commit (the source of PS5_Godot
+   v0.2.10), [PS5-DevBridge](https://github.com/Yahballon/PS5-DevBridge) and Godot `4.7.2-stable`;
+2. applies `patches/`;
+3. sets up the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) and the PS5 OpenGL SDK through the
+   port's own scripts;
+4. builds the engine archives, stages the app and links and signs it.
+
+> The PS5 OpenGL SDK is fetched at build time from an archival mirror
+> ([KernelForgeLabs/ps5-opengl-sdk-mirror](https://github.com/KernelForgeLabs/ps5-opengl-sdk-mirror)), because
+> the original release is gone. The port's script checks the pinned SHA-256 of the archive and of every
+> file. Its provenance is not verified beyond that, so it is not redistributed here.
+
+## Export your game
+
+1. Use the **Compatibility** renderer, and add an export preset (any desktop platform) with the custom
+   feature `ps5`. Export it as a pack: `godot --headless --export-pack PS5 MyGame.pck`.
+2. Turn shadows off on the PS5 (`OS.has_feature("ps5")`), and keep draw calls low.
+3. For text fields, add `addons/ps5_keyboard/ps5_keyboard.gd` as an autoload.
+
+## Install on the console
+
+**Quick test with the runtime.** Install `out/PPSA99860.zip` in `/data/homebrew/`, put your pack in
+`/data/GodotPS5/games/`, and write its file name in `/data/GodotPS5/launch.txt`. The logs are
+`/data/GodotPS5/gles3-{runtime,stdout,stderr}.log`.
+
+**Your own app.** This uses a raw exFAT image that [ShadowMount+](https://github.com/drakmor/ShadowMountPlus)
+mounts and registers:
+
+```sh
+unzip out/PPSA90001.zip -d build/app
+godot --headless --script tools/make_home_art.gd -- build/app/sce_sys icon.png background.png logo.png
+tools/make_exfat_image.sh build/app MyGame.pck build/MyGame.exfat
+python3 tools/prospero_upload.py <console-ip> build/MyGame.exfat /data/homebrew/MyGame.exfat
+```
+
+`prospero_upload.py` talks to [ProsperoMgr](https://github.com/notmaj0r/ProsperoMgr) on port 7070. FTP or
+any other file manager works too.
+
+## Rage Machines
+
+The screenshots at the top are from **Rage Machines**, a Godot remake of a 2012-2013 3D robot arena
+shooter. On the PS5 it runs as its own app through this build, with a pad-first interface, the DualSense
+HUD and the on-screen keyboard. They are captures of the PS5 build's interface, taken on a desktop.
+
+## Credits
+
+See [CREDITS.md](CREDITS.md). In short, this stands on Godot Engine and its contributors; on YAHBALLON's
+Godot PS5 port, tmp_lap and PS5-DevBridge; on BlackBearReloaded's native tooling and PS5 OpenGL work; on
+the ps5-payload-dev SDK and elfldr; and on the archive of KernelForgeLabs. ShadowMount+ (drakmor) and
+ProsperoMgr (notmaj0r) are the console-side tools.
+
+## License
+
+GPL-3.0-or-later (see [LICENSE](LICENSE)), as are the port and DevBridge it builds on. Upstream files keep
+their own SPDX notices (Godot is MIT). The patches change files under their original licences: the GPL
+runtime entry and the build script. The addon, sample and tools here carry MIT headers, so you can copy
+them into any project.

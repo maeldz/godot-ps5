@@ -1,0 +1,45 @@
+# Credits
+
+This repository is a thin layer: patches, a build script, tools and a sample. Almost all of the work is
+from the people and projects below. Thank you.
+
+## Engine and port
+
+- **[Godot Engine](https://godotengine.org)**: Juan Linietsky, Ariel Manzur and the Godot Engine
+  contributors. MIT. Built from `4.7.2-stable`.
+- **YAHBALLON**:
+  - [PS5_Godot](https://github.com/Yahballon/PS5_Godot): Godot 4.7.2 on PS5 (GLES3 / Compatibility), the
+    port this builds on;
+  - [tmp_lap](https://github.com/Yahballon/tmp_lap): the port's sources and its CI build (M26, commit
+    `39edf0e`), which `build.sh` reproduces;
+  - [PS5-DevBridge](https://github.com/Yahballon/PS5-DevBridge): the app template, packaging and signing
+    (commit `ce6178e`).
+- **BlackBearReloaded**: JB-STORE-ProsperoUI (native build tooling, graphics platform, runtime), from which
+  PS5-DevBridge derives, and the original `ps5-opengl` SDK.
+- **[KernelForgeLabs/ps5-opengl-sdk-mirror](https://github.com/KernelForgeLabs/ps5-opengl-sdk-mirror)**:
+  archival mirror of the PS5 OpenGL SDK v1.0.2, fetched at build time with pinned hashes.
+- **[ps5-payload-dev](https://github.com/ps5-payload-dev)**: the PS5 payload [SDK](https://github.com/ps5-payload-dev/sdk)
+  and [elfldr](https://github.com/ps5-payload-dev/elfldr).
+- **FGG-XSense / Ghostcontrol research**: the controller bridge in PS5-DevBridge derives from it.
+- **[zlib](https://github.com/madler/zlib)**: Jean-loup Gailly and Mark Adler (release download used by the
+  native dependencies).
+
+## Console tools
+
+- **[ShadowMount+](https://github.com/drakmor/ShadowMountPlus)** by drakmor: mounts the exFAT images and
+  registers the titles.
+- **[ProsperoMgr](https://github.com/notmaj0r/ProsperoMgr)** by notmaj0r: the file API `tools/prospero_upload.py`
+  uses.
+
+## This repository
+
+- Patches, build script, tools, `addons/ps5_keyboard` and `samples/hello-3d`: maeldz, written with
+  Claude (Anthropic), while bringing Rage Machines to the PS5.
+- Rage Machines screenshots: © maeldz.
+
+## Licences
+
+- Godot: MIT.
+- The port: MIT, with GPL-3.0-or-later files under per-file SPDX notices.
+- PS5-DevBridge, tmp_lap and PS5_Godot: GPL-3.0 at the repository root.
+- This repository: GPL-3.0-or-later. Files with an MIT SPDX header (addon, sample, tools) are MIT.

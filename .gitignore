@@ -1,0 +1,5 @@
+out/
+games/*.pck
+*.exfat
+.godot/
+.DS_Store
