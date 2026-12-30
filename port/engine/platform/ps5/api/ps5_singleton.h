@@ -34,8 +34,10 @@ public:
     bool trigger_weapon(int p_trigger, int p_start, int p_end, int p_strength);
     // The trigger vibrates from `position` on, `frequency` in Hz.
     bool trigger_vibration(int p_trigger, int p_position, int p_amplitude, int p_frequency);
-    // Resistance rising (or falling) from start to end.
+    // Resistance from start to end. The console refuses the real slope mode: feedback from start, at the
+    // mean strength.
     bool trigger_slope(int p_trigger, int p_start, int p_end, int p_start_strength, int p_end_strength);
-    // One strength per position, 10 values.
+    // One strength per position, 10 values. The console refuses this mode: feedback from the first
+    // non-zero position, at the mean strength.
     bool trigger_feedback_zones(int p_trigger, const PackedByteArray &p_strengths);
 };

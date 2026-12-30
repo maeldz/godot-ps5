@@ -64,6 +64,8 @@ Through Godot's own APIs, so the same code runs on other platforms:
 |---|---|
 | System keyboard (`sceImeDialog`) | `LineEdit` / `TextEdit` open it when editing starts (`LineEdit.edit()`, or cross with the addon). Done types the text into the field and submits a `LineEdit`; cancel leaves it unchanged. `DisplayServer.has_feature(FEATURE_VIRTUAL_KEYBOARD)` turns false if the system refuses the dialog. |
 | Rumble | `Input.start_joy_vibration(0, weak, strong, duration)` |
+| Adaptive triggers | `PS5.trigger_feedback(PS5.TRIGGER_L2, position, strength)`, `trigger_weapon`, `trigger_vibration`, `trigger_off`. The console refuses the multi-position and slope modes; `trigger_slope` and `trigger_feedback_zones` approximate them with feedback. |
+| Touchpad | `PS5.get_touchpad()`: up to two fingers, `{"id", "position"}` with positions 0-1; the click is `JOY_BUTTON_TOUCHPAD` |
 | Light bar | `Input.set_joy_light(0, color)` |
 | Accelerometer, gyroscope | `Input.set_joy_motion_sensors_enabled(0, true)`, then `Input.get_joy_accelerometer(0)` / `get_joy_gyroscope(0)` |
 

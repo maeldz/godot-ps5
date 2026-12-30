@@ -112,6 +112,16 @@ else
 fi
 python3 $REPO/scripts/stage_app.py --work $W --app $APP --title-id "$TITLE_ID" \
     --content-tail "$CONTENT_TAIL" --title-name "$TITLE_NAME"
+# Import stubs for system modules the SDK has none for (stubs/README.md).
+mkdir -p $APP/stubs
+extra=""
+for c in $REPO/stubs/*.c; do
+  n=$(basename "$c" .c)
+  clang-18 --target=x86_64-pc-freebsd -fPIC -shared -nostdlib -fuse-ld=lld -Wl,-soname,$n.sprx -o $APP/stubs/$n.so "$c"
+  extra+=" stubs/$n.so"
+done
+sed -i "s|^APP_IMPORT_STUBS :=.*|&$extra|" $APP/GNUmakefile
+grep '^APP_IMPORT_STUBS' $APP/GNUmakefile
 
 step "link + sign"
 make_app() { (cd $APP && env PS5_CLANG=clang-18 USE_CCACHE=0 BUILD_JOBS=$JOBS make USE_CCACHE=0 BUILD_JOBS=$JOBS app); }

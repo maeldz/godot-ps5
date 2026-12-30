@@ -101,7 +101,8 @@ int Bridge::set_trigger_effect(int trigger, int mode, const uint8_t *data, int s
     param.command[trigger].mode = mode;
     if (data && size > 0) std::memcpy(param.command[trigger].data, data, size < 48 ? size_t(size) : 48u);
     const int rc = scePadSetTriggerEffect(handle, &param);
-    if (rc != 0) std::fprintf(stderr, "[GodotPS5 PAD] TRIGGER_EFFECT trigger=%d mode=%d status=0x%08x\n", trigger, mode, unsigned(rc));
+    std::fprintf(stderr, "[GodotPS5 PAD] TRIGGER_EFFECT trigger=%d mode=%d status=0x%08x\n", trigger, mode, unsigned(rc));
+    std::fflush(stderr);
     return rc;
 }
 
@@ -206,7 +207,11 @@ void Bridge::poll() {
             }
         }
         if (i == count - 1) {
-            touch_count = raw.touch_count > 2 ? 2 : raw.touch_count;
+            const int fingers = raw.touch_count > 2 ? 2 : raw.touch_count;
+            if (fingers != touch_count)
+                std::fprintf(stderr, "[GodotPS5 PAD] TOUCH fingers=%d x=%u y=%u\n", fingers,
+                             unsigned(raw.touches[0].x), unsigned(raw.touches[0].y));
+            touch_count = fingers;
             for (int t = 0; t < touch_count; ++t) {
                 touches[t].id = raw.touches[t].id;
                 touches[t].x = CLAMP(raw.touches[t].x / (kTouchpadWidth - 1.0f), 0.0f, 1.0f);

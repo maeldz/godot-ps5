@@ -28,7 +28,18 @@ void PS5::_bind_methods() {
 String PS5::get_user_name() const { return ps5_native::user_name(); }
 int PS5::get_user_id() const { return ps5_native::initial_user(); }
 bool PS5::notify(const String &p_message) { return ps5_native::notify(p_message); }
-String PS5::savedata_probe() { return ps5_native::savedata_probe(); }
+String PS5::savedata_probe() {
+    // Also: which trigger effect modes the console takes, on each trigger (logged by the pad).
+    if (ps5_pad::Bridge *pad = ps5_pad::Bridge::active()) {
+        const uint8_t params[6][10] = { {}, { 3, 6 }, { 3, 6, 8 }, { 3, 6, 40 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 8 }, { 1, 8, 1, 8 } };
+        for (int trigger = 0; trigger < 2; ++trigger)
+            for (int mode = 0; mode < 6; ++mode)
+                pad->set_trigger_effect(trigger, mode, params[mode], 10);
+        pad->set_trigger_effect(0, 0, nullptr, 0);
+        pad->set_trigger_effect(1, 2, params[2], 3);
+    }
+    return ps5_native::savedata_probe();
+}
 
 Array PS5::get_touchpad() const {
     Array out;
@@ -44,7 +55,7 @@ Array PS5::get_touchpad() const {
 }
 
 // ScePadTriggerEffectMode values.
-enum { MODE_OFF, MODE_FEEDBACK, MODE_WEAPON, MODE_VIBRATION, MODE_ZONES, MODE_SLOPE };
+enum { MODE_OFF, MODE_FEEDBACK, MODE_WEAPON, MODE_VIBRATION };
 
 static bool set_trigger(int p_trigger, int p_mode, std::initializer_list<int> p_bytes) {
     ps5_pad::Bridge *pad = ps5_pad::Bridge::active();
@@ -67,14 +78,26 @@ bool PS5::trigger_weapon(int p_trigger, int p_start, int p_end, int p_strength) 
 bool PS5::trigger_vibration(int p_trigger, int p_position, int p_amplitude, int p_frequency) {
     return set_trigger(p_trigger, MODE_VIBRATION, { CLAMP(p_position, 0, 9), CLAMP(p_amplitude, 0, 8), CLAMP(p_frequency, 0, 255) });
 }
+// The console takes modes 0-3 only (off, feedback, weapon, vibration); multi-position feedback (4) and
+// slope feedback (5) return 0x80920001 on both triggers. These two approximate with feedback mode.
 bool PS5::trigger_slope(int p_trigger, int p_start, int p_end, int p_start_strength, int p_end_strength) {
-    const int start = CLAMP(p_start, 0, 8);
-    return set_trigger(p_trigger, MODE_SLOPE, { start, CLAMP(p_end, start + 1, 9), CLAMP(p_start_strength, 1, 8), CLAMP(p_end_strength, 1, 8) });
+    const int start = CLAMP(p_start, 0, 9);
+    const int strength = CLAMP((p_start_strength + p_end_strength + 1) / 2, 1, 8);
+    return set_trigger(p_trigger, MODE_FEEDBACK, { start, strength });
 }
 bool PS5::trigger_feedback_zones(int p_trigger, const PackedByteArray &p_strengths) {
     ERR_FAIL_COND_V_MSG(p_strengths.size() != 10, false, "trigger_feedback_zones takes 10 strengths.");
-    const uint8_t *s = p_strengths.ptr();
-    return set_trigger(p_trigger, MODE_ZONES, { s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8], s[9] });
+    int first = -1, sum = 0, n = 0;
+    for (int i = 0; i < 10; ++i) {
+        const int v = MIN(int(p_strengths[i]), 8);
+        if (v > 0) {
+            if (first < 0) first = i;
+            sum += v;
+            ++n;
+        }
+    }
+    if (first < 0) return trigger_off(p_trigger);
+    return set_trigger(p_trigger, MODE_FEEDBACK, { first, (sum + n / 2) / n });
 }
 
 void register_ps5_api() {

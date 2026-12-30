@@ -4,7 +4,7 @@ extends Node3D
 ## a sound made in code, the DualSense (rumble, light bar, gyro), the system keyboard and a toast.
 ##   left stick move   right stick turn the camera   cross drop a crate (rumble, light bar)
 ##   square beep   triangle steer the camera with the gyro   L1 save data probe
-##   R2 a gun trigger (adaptive): pull it through to drop a crate   L2 resistance that grows
+##   R2 a gun trigger (adaptive): pull it through to drop a crate   L2 resistance from a quarter in
 ##   OPTIONS name panel (D-pad to the field, cross opens the keyboard; Done sends a system toast)
 
 const SPEED := 6.0
@@ -193,7 +193,7 @@ func _set_triggers() -> void:
 	if _triggers_set or not _ps5 or Input.get_connected_joypads().is_empty():
 		return
 	_triggers_set = _ps5.trigger_weapon(_ps5.TRIGGER_R2, 4, 6, 8)
-	_ps5.trigger_slope(_ps5.TRIGGER_L2, 1, 9, 1, 8)
+	_ps5.trigger_feedback(_ps5.TRIGGER_L2, 2, 6)
 
 
 func _physics_process(delta: float) -> void:

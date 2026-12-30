@@ -224,9 +224,6 @@ struct SaveMountResult {     // SceSaveDataMountResult
 };
 static_assert(sizeof(SaveMount2) == 0x40, "SceSaveDataMount2 ABI");
 static_assert(sizeof(SaveMountResult) == 0x40, "SceSaveDataMountResult ABI");
-typedef int (*SaveInit3Fn)(const void *);
-typedef int (*SaveMount2Fn)(const SaveMount2 *, SaveMountResult *);
-typedef int (*SaveUmountFn)(const SaveMountPoint *);
 
 struct ProbeLog {
     String text;
@@ -247,6 +244,13 @@ struct ProbeLog {
     }
 };
 } // namespace
+
+// Imported through stubs/libSceSaveData.c; bound once the module is loaded by id.
+extern "C" {
+int sceSaveDataInitialize3(const void *);
+int sceSaveDataMount2(const SaveMount2 *, SaveMountResult *);
+int sceSaveDataUmount(const SaveMountPoint *);
+}
 
 namespace {
 struct ModuleInfo {   // SceKernelModuleInfo, 352 bytes
@@ -279,7 +283,7 @@ int load_internal_module(ProbeLog &log, uint32_t id, const char *name) {
     return -1;
 }
 
-void list_modules(ProbeLog &log) {
+[[maybe_unused]] void list_modules(ProbeLog &log) {
     int handles[256];
     size_t count = 0;
     const int rc = sceKernelGetModuleList(handles, 256, &count);
@@ -297,74 +301,54 @@ namespace ps5_native {
 
 String savedata_probe() {
     ProbeLog log;
-    log.line("---- probe user=%d", initial_user());
-    list_modules(log);
-    int handles[2] = { load_internal_module(log, 0x8000000Fu, "libSceSaveData"), -1 };
-    // The microphone, for later: libSceAudioIn.
-    const int audio_in = load_internal_module(log, 0x80000002u, "libSceAudioIn");
-    for (const char *n : { "sceAudioInOpen", "sceAudioInInput", "sceAudioInClose" }) {
-        void *addr = nullptr;
-        if (audio_in > 0) sceKernelDlsym(audio_in, n, &addr);
-        log.line("  %s %s", n, addr ? "found" : "-");
-    }
-    const char *names[] = { "sceSaveDataInitialize", "sceSaveDataInitialize2", "sceSaveDataInitialize3",
-        "sceSaveDataMount", "sceSaveDataMount2", "sceSaveDataMount3", "sceSaveDataMount5",
-        "sceSaveDataUmount", "sceSaveDataUmount2", "sceSaveDataDelete", "sceSaveDataGetMountInfo" };
-    for (int l = 0; l < 1; ++l) {
-        if (handles[l] < 0) continue;
-        for (const char *n : names) {
-            void *addr = nullptr;
-            const int rc = sceKernelDlsym(handles[l], n, &addr);
-            log.line("  %s rc=0x%08x %s", n, unsigned(rc), addr ? "found" : "-");
-        }
-    }
     const int user = initial_user();
-    for (int l = 0; l < 2 && user >= 0; ++l) {
-        if (handles[l] < 0) continue;
-        void *init = nullptr, *mount = nullptr, *umount = nullptr;
-        sceKernelDlsym(handles[l], "sceSaveDataInitialize3", &init);
-        sceKernelDlsym(handles[l], "sceSaveDataMount2", &mount);
-        sceKernelDlsym(handles[l], "sceSaveDataUmount", &umount);
-        if (!mount || !umount) continue;
-        log.line("lib %d: initialize3", l);
-        if (init) log.line("  initialize3 rc=0x%08x", unsigned(reinterpret_cast<SaveInit3Fn>(init)(nullptr)));
-        SaveDirName dir{};
-        std::strncpy(dir.data, "GODOTPS5PROBE", sizeof(dir.data) - 1);
-        SaveMount2 m{};
-        m.user_id = user;
-        m.dir_name = &dir;
-        m.blocks = 96;
-        m.mount_mode = 0x02u | 0x20u; // read/write, create if missing (CREATE2)
-        SaveMountResult r{};
-        log.line("lib %d: mount2 mode=0x%x", l, m.mount_mode);
-        const int rc = reinterpret_cast<SaveMount2Fn>(mount)(&m, &r);
-        log.line("  mount2 rc=0x%08x point=%.16s status=%u required=%llu", unsigned(rc), r.mount_point.data,
-                 r.mount_status, (unsigned long long)r.required_blocks);
-        if (rc != 0) continue;
-        const std::string base = std::string(r.mount_point.data);
-        const std::string file = base + "/probe.txt";
-        FILE *f = std::fopen(file.c_str(), "r");
-        char prev[128] = {};
-        if (f) {
-            std::fgets(prev, sizeof(prev), f);
-            std::fclose(f);
+    log.line("---- probe user=%d", user);
+    if (load_internal_module(log, 0x8000000Fu, "libSceSaveData") < 0 || user < 0) return log.text;
+    uint8_t init_params[64] = {};
+    log.line("  initialize3(null) rc=0x%08x", unsigned(sceSaveDataInitialize3(nullptr)));
+    log.line("  initialize3(zeroed) rc=0x%08x", unsigned(sceSaveDataInitialize3(init_params)));
+    SaveDirName dir{};
+    std::strncpy(dir.data, "GODOTPS5PROBE", sizeof(dir.data) - 1);
+    // Mount modes: 0x22 rw|create2, 0x06 rw|create, 0x26 rw|create|create2, 0x02 rw (existing).
+    const uint32_t modes[] = { 0x22u, 0x06u, 0x26u, 0x02u };
+    const uint64_t blocks[] = { 96, 1024, 32768 };
+    SaveMountResult r{};
+    int rc = -1;
+    for (const uint32_t mode : modes) {
+        for (const uint64_t b : blocks) {
+            SaveMount2 m{};
+            m.user_id = user;
+            m.dir_name = &dir;
+            m.blocks = b;
+            m.mount_mode = mode;
+            r = SaveMountResult{};
+            rc = sceSaveDataMount2(&m, &r);
+            log.line("  mount2 mode=0x%02x blocks=%llu rc=0x%08x point=%.16s status=%u required=%llu", mode,
+                     (unsigned long long)b, unsigned(rc), r.mount_point.data, r.mount_status,
+                     (unsigned long long)r.required_blocks);
+            if (rc == 0) break;
         }
-        log.line("  previous run: %s", prev[0] ? prev : "(no file)");
-        f = std::fopen(file.c_str(), "w");
-        if (f) {
-            std::fprintf(f, "written at %lld by lib %d", (long long)std::time(nullptr), l);
-            std::fclose(f);
-        }
-        f = std::fopen(file.c_str(), "r");
-        char now[128] = {};
-        if (f) {
-            std::fgets(now, sizeof(now), f);
-            std::fclose(f);
-        }
-        log.line("  write+read: %s", now[0] ? now : "FAILED");
-        log.line("  umount rc=0x%08x", unsigned(reinterpret_cast<SaveUmountFn>(umount)(&r.mount_point)));
-        break;
+        if (rc == 0) break;
     }
+    if (rc != 0) return log.text;
+    const std::string file = std::string(r.mount_point.data) + "/probe.txt";
+    char prev[128] = {};
+    if (FILE *f = std::fopen(file.c_str(), "r")) {
+        std::fgets(prev, sizeof(prev), f);
+        std::fclose(f);
+    }
+    log.line("  previous run: %s", prev[0] ? prev : "(no file)");
+    if (FILE *f = std::fopen(file.c_str(), "w")) {
+        std::fprintf(f, "written at %lld", (long long)std::time(nullptr));
+        std::fclose(f);
+    }
+    char now[128] = {};
+    if (FILE *f = std::fopen(file.c_str(), "r")) {
+        std::fgets(now, sizeof(now), f);
+        std::fclose(f);
+    }
+    log.line("  write+read: %s", now[0] ? now : "FAILED");
+    log.line("  umount rc=0x%08x", unsigned(sceSaveDataUmount(&r.mount_point)));
     return log.text;
 }
 
