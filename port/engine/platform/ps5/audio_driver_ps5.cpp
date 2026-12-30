@@ -17,6 +17,19 @@ int sceAudioOutOpen(int user_id, int type, int index, unsigned int buffer_frames
                     unsigned int sample_rate, unsigned int sample_format);
 int sceAudioOutOutput(int handle, const void *interleaved_pcm);
 int sceAudioOutClose(int handle);
+// Imported through stubs/libSceAudioIn.c; bound once the module is loaded by id.
+int sceAudioInOpen(int user_id, unsigned int type, unsigned int index, unsigned int frames,
+                   unsigned int sample_rate, unsigned int format);
+int sceAudioInInput(int handle, void *pcm);
+int sceAudioInClose(int handle);
+int sceSysmoduleLoadModuleInternal(unsigned int id);
+int sceUserServiceGetInitialUser(int *user);
+}
+
+namespace {
+constexpr int PORT_PAD_SPEAKER = 4;  // SCE_AUDIO_OUT_PORT_TYPE_PADSPK
+constexpr int FORMAT_S16_MONO = 0;
+constexpr const char *PAD_SPEAKER_BUS = "PadSpeaker";
 }
 
 Error AudioDriverPS5::init() {
@@ -110,10 +123,125 @@ void AudioDriverPS5::thread_main(void *userdata) {
     }
 }
 
+void AudioDriverPS5::setup_pad_speaker(int p_user) {
+    if (speaker_thread.is_started() || p_user < 0) return;
+    AudioServer *server = AudioServer::get_singleton();
+    int bus = server->get_bus_index(PAD_SPEAKER_BUS);
+    if (bus < 0) {
+        server->add_bus();
+        bus = server->get_bus_count() - 1;
+        server->set_bus_name(bus, PAD_SPEAKER_BUS);
+    }
+    // Effects run before the bus volume: a muted bus is still captured, and stays off the TV.
+    server->set_bus_mute(bus, true);
+    for (int i = 0; i < server->get_bus_effect_count(bus); ++i) {
+        Ref<AudioEffectCapture> c = server->get_bus_effect(bus, i);
+        if (c.is_valid()) speaker_capture = c;
+    }
+    if (speaker_capture.is_null()) {
+        speaker_capture.instantiate();
+        speaker_capture->set_buffer_length(0.1f);
+        server->add_bus_effect(bus, speaker_capture);
+    }
+    speaker_handle = sceAudioOutOpen(p_user, PORT_PAD_SPEAKER, 0, BLOCK_FRAMES, MIX_RATE, FORMAT_S16_MONO);
+    print_line(vformat("GODOT_PS5_PAD_SPEAKER_OPEN user=0x%x handle=%d bus=%d", p_user, speaker_handle, bus));
+    if (speaker_handle < 0) {
+        speaker_handle = -1;
+        return;
+    }
+    speaker_thread.start(&AudioDriverPS5::speaker_main, this);
+}
+
+void AudioDriverPS5::speaker_main(void *userdata) {
+    auto *driver = static_cast<AudioDriverPS5 *>(userdata);
+    int16_t mono[BLOCK_FRAMES];
+    while (!driver->exiting.is_set()) {
+        const Ref<AudioEffectCapture> &capture = driver->speaker_capture;
+        if (capture.is_valid() && capture->get_frames_available() >= BLOCK_FRAMES) {
+            const PackedVector2Array frames = capture->get_buffer(BLOCK_FRAMES);
+            for (int i = 0; i < BLOCK_FRAMES; ++i) {
+                const float v = CLAMP((frames[i].x + frames[i].y) * 0.5f, -1.0f, 1.0f);
+                mono[i] = int16_t(v * 32767.0f);
+            }
+        } else {
+            std::memset(mono, 0, sizeof(mono));
+        }
+        // Blocks for one block of audio: the pad paces this thread.
+        if (sceAudioOutOutput(driver->speaker_handle, mono) < 0) OS::get_singleton()->delay_usec(5000);
+    }
+}
+
+Error AudioDriverPS5::input_start() {
+    if (mic_handle >= 0) return OK;
+    static int module = 1;
+    if (module == 1) {
+        module = sceSysmoduleLoadModuleInternal(0x80000002u); // libSceAudioIn
+        print_line(vformat("GODOT_PS5_MIC_MODULE rc=0x%x", module));
+    }
+    if (module != 0) return ERR_UNAVAILABLE;
+    int user = -1;
+    sceUserServiceGetInitialUser(&user);
+    // Type 0 is voice chat at 16 kHz; type 1 general input at 48 kHz.
+    const struct { unsigned type, rate; } tries[] = { { 1, 48000 }, { 0, 16000 } };
+    for (const auto &t : tries) {
+        mic_handle = sceAudioInOpen(user, t.type, 0, BLOCK_FRAMES, t.rate, FORMAT_S16_MONO);
+        print_line(vformat("GODOT_PS5_MIC_OPEN type=%d rate=%d handle=0x%x", t.type, t.rate, mic_handle));
+        if (mic_handle >= 0) {
+            mic_rate = int(t.rate);
+            break;
+        }
+    }
+    if (mic_handle < 0) {
+        mic_handle = -1;
+        return ERR_CANT_OPEN;
+    }
+    lock();
+    input_buffer_init(BLOCK_FRAMES * 8);
+    unlock();
+    mic_running.set();
+    mic_thread.start(&AudioDriverPS5::mic_main, this);
+    return OK;
+}
+
+void AudioDriverPS5::mic_main(void *userdata) {
+    auto *driver = static_cast<AudioDriverPS5 *>(userdata);
+    int16_t pcm[BLOCK_FRAMES];
+    while (driver->mic_running.is_set() && !driver->exiting.is_set()) {
+        const int rc = sceAudioInInput(driver->mic_handle, pcm); // blocks for one block
+        if (rc < 0) {
+            OS::get_singleton()->delay_usec(5000);
+            continue;
+        }
+        driver->lock();
+        for (int i = 0; i < BLOCK_FRAMES; ++i) {
+            const int32_t sample = int32_t(pcm[i]) << 16;
+            driver->input_buffer_write(sample); // left
+            driver->input_buffer_write(sample); // right
+        }
+        driver->unlock();
+    }
+}
+
+Error AudioDriverPS5::input_stop() {
+    mic_running.clear();
+    if (mic_thread.is_started()) mic_thread.wait_to_finish();
+    if (mic_handle >= 0) {
+        sceAudioInClose(mic_handle);
+        mic_handle = -1;
+    }
+    return OK;
+}
+
 void AudioDriverPS5::finish() {
     exiting.set();
     if (thread.is_started()) {
         thread.wait_to_finish();
+    }
+    if (speaker_thread.is_started()) speaker_thread.wait_to_finish();
+    input_stop();
+    if (speaker_handle >= 0) {
+        sceAudioOutClose(speaker_handle);
+        speaker_handle = -1;
     }
     running.clear();
     if (handle >= 0) {

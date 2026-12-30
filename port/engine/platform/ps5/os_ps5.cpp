@@ -5,6 +5,7 @@
 #include <atomic>
 #include <time.h>
 extern "C" int sceKernelUsleep(unsigned int);
+extern "C" int sceUserServiceGetInitialUser(int *);
 static std::atomic<uint64_t> ps5_sleep_calls{0};
 static std::atomic<uint64_t> ps5_sleep_requested_us{0};
 static std::atomic<uint64_t> ps5_sleep_actual_us{0};
@@ -116,6 +117,13 @@ void OS_PS5::delay_usec(uint32_t p_usec) const {
 #endif
 void OS_PS5::run() {
     if (!main_loop) return;
+#ifdef GODOT_PS5_AUDIOOUT
+    {
+        // The DualSense speaker, once the project's buses exist.
+        int user = -1;
+        if (sceUserServiceGetInitialUser(&user) == 0) audio_driver.setup_pad_speaker(user);
+    }
+#endif
     main_loop->initialize();
 #ifdef GODOT_PS5_NATIVE_GLES3
     // M15: phase-isolated main-thread measurements. Unlike the native

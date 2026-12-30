@@ -3,7 +3,8 @@ extends Node3D
 ## Godot PS5 sample: a lit floor, a robot you drive with the left stick, crates with real physics,
 ## a sound made in code, the DualSense (rumble, light bar, gyro), the system keyboard and a toast.
 ##   left stick move   right stick turn the camera   cross drop a crate (rumble, light bar)
-##   square beep   triangle steer the camera with the gyro   L1 save data probe
+##   square beep from the pad's speaker   triangle steer the camera with the gyro   L1 save data probe
+##   D-pad down microphone on / off (level on the HUD)   touchpad fingers on the HUD
 ##   R2 a gun trigger (adaptive): pull it through to drop a crate   L2 resistance from a quarter in
 ##   OPTIONS name panel (D-pad to the field, cross opens the keyboard; Done sends a system toast)
 
@@ -22,6 +23,9 @@ var _gyro := false
 var _probe := ""
 var _triggers_set := false
 var _r2_down := false
+var _mic: AudioStreamPlayer
+var _mic_capture: AudioEffectCapture
+var _mic_level := 0.0
 var _ps5: Object = Engine.get_singleton("PS5") if Engine.has_singleton("PS5") else null
 
 
@@ -69,6 +73,11 @@ func _ready() -> void:
 
 	_beep = AudioStreamPlayer.new()
 	_beep.stream = _tone(660.0, 0.18)
+	# The PS5 build plays the "PadSpeaker" bus from the DualSense (and not on the TV).
+	if AudioServer.get_bus_index("PadSpeaker") < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, "PadSpeaker")
+	_beep.bus = "PadSpeaker" if _ps5 else "Master"
 	add_child(_beep)
 	_build_ui()
 
@@ -168,6 +177,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_beep.play()
 	elif event.button_index == JOY_BUTTON_LEFT_SHOULDER and _ps5:
 		_probe = _ps5.savedata_probe() # experimental: system save data
+	elif event.button_index == JOY_BUTTON_DPAD_DOWN:
+		_toggle_mic()
 	elif event.button_index == JOY_BUTTON_Y:
 		_gyro = not _gyro
 		Input.set_joy_motion_sensors_enabled(0, _gyro)
@@ -186,6 +197,28 @@ func _drop_crate() -> void:
 	_crates.append(c)
 	if _crates.size() > MAX_CRATES:
 		_crates.pop_front().queue_free()
+
+
+## The microphone plays into a muted bus; a capture effect there gives the level.
+func _toggle_mic() -> void:
+	if _mic:
+		_mic.queue_free()
+		_mic = null
+		_mic_level = 0.0
+		return
+	var bus := AudioServer.get_bus_index("Mic")
+	if bus < 0:
+		AudioServer.add_bus()
+		bus = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(bus, "Mic")
+		AudioServer.set_bus_mute(bus, true)
+		_mic_capture = AudioEffectCapture.new()
+		AudioServer.add_bus_effect(bus, _mic_capture)
+	_mic = AudioStreamPlayer.new()
+	_mic.stream = AudioStreamMicrophone.new()
+	_mic.bus = "Mic"
+	add_child(_mic)
+	_mic.play()
 
 
 func _set_triggers() -> void:
@@ -225,8 +258,21 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _mic and _mic_capture:
+		var frames := _mic_capture.get_buffer(_mic_capture.get_frames_available())
+		var peak := 0.0
+		for f in frames:
+			peak = maxf(peak, absf(f.x))
+		_mic_level = lerpf(_mic_level, peak, 0.5) if not frames.is_empty() else _mic_level
+	var touch := ""
+	if _ps5:
+		for t in _ps5.get_touchpad():
+			touch += "  finger %d (%.2f, %.2f)" % [t.id, t.position.x, t.position.y]
 	_hud.text = "Godot %s on PS5  /  %d fps  /  %d crates%s\nleft stick move   right stick camera   cross crate   square beep   triangle gyro %s   OPTIONS name%s" % [
 		Engine.get_version_info().string, Engine.get_frames_per_second(), _crates.size(),
 		("  /  signed in: %s" % _ps5.get_user_name()) if _ps5 else "",
 		"on" if _gyro else "off",
-		("\nHello, %s!" % _name.text) if _name.text != "" else ""] + ("\n" + _probe if _probe != "" else "")
+		("\nHello, %s!" % _name.text) if _name.text != "" else ""] \
+		+ ("\nmic " + "|".repeat(int(_mic_level * 60.0)) if _mic else "") \
+		+ ("\ntouchpad" + touch if touch != "" else "") \
+		+ ("\n" + _probe if _probe != "" else "")

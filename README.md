@@ -50,7 +50,7 @@ our changes are ordinary commits on top) and builds it with the same toolchain, 
 | Renderer | Compatibility (GLES3) only. Forward+ / Mobile need Vulkan, which is not available here. |
 | 3D, 3D physics | working (a full 3D game with physics vehicles, see below) |
 | Audio | AudioOut driver of the port, Ogg Vorbis music |
-| Input | DualSense: buttons, sticks, triggers, rumble, light bar, accelerometer and gyroscope. No adaptive triggers, haptics or touchpad yet. |
+| Input | DualSense: buttons, sticks, triggers, rumble, light bar, adaptive triggers (modes 0-3), touchpad, accelerometer, gyroscope, speaker and microphone. No HD haptics yet. |
 | Text | fallback text server (no complex scripts like Arabic or Indic) |
 | Network | WebSocket and mbedTLS are built in. HTTPS to a server is not yet confirmed on hardware. |
 | Not available | trophies, PSN, system save data, suspend / resume, HDR, video, C# |
@@ -66,6 +66,8 @@ Through Godot's own APIs, so the same code runs on other platforms:
 | Rumble | `Input.start_joy_vibration(0, weak, strong, duration)` |
 | Adaptive triggers | `PS5.trigger_feedback(PS5.TRIGGER_L2, position, strength)`, `trigger_weapon`, `trigger_vibration`, `trigger_off`. The console refuses the multi-position and slope modes; `trigger_slope` and `trigger_feedback_zones` approximate them with feedback. |
 | Touchpad | `PS5.get_touchpad()`: up to two fingers, `{"id", "position"}` with positions 0-1; the click is `JOY_BUTTON_TOUCHPAD` |
+| Pad speaker | Anything on the `PadSpeaker` bus plays from the DualSense. The engine creates that bus if the project has none, mutes it on the TV and captures it for the pad. |
+| Microphone | `AudioStreamMicrophone` (project setting `audio/driver/enable_input`): the pad's microphone, or a headset plugged into it. |
 | Light bar | `Input.set_joy_light(0, color)` |
 | Accelerometer, gyroscope | `Input.set_joy_motion_sensors_enabled(0, true)`, then `Input.get_joy_accelerometer(0)` / `get_joy_gyroscope(0)` |
 
@@ -88,7 +90,8 @@ trophies need a trophy pack signed by Sony.
 These are the steps towards a complete port. Each item lands once it works on hardware.
 
 - [ ] Confirm HTTPS (mbedTLS and the system certificates) against a real server.
-- [ ] DualSense: touchpad and adaptive triggers (`scePadSetTriggerEffect`).
+- [ ] DualSense HD haptics (audio-driven vibration), and the multi-position trigger modes the console refuses.
+- [ ] Native system save data: `sceSaveDataMount2` still answers "invalid parameter" (see `PS5.savedata_probe()`).
 - [ ] Performance: profile the GLES3 path and batch draw calls; a performance guide for 3D games.
 - [ ] More modules, each verified on hardware: navigation, glTF at runtime, JPG / SVG at runtime, MP3,
       ENet multiplayer, CSG / GridMap.

@@ -8,6 +8,7 @@
 #include "core/templates/safe_refcount.h"
 #include "core/templates/vector.h"
 #include "servers/audio/audio_server.h"
+#include "servers/audio/effects/audio_effect_capture.h"
 
 class AudioDriverPS5 final : public AudioDriver {
     static constexpr int MIX_RATE = 48000;
@@ -24,6 +25,18 @@ class AudioDriverPS5 final : public AudioDriver {
     uint64_t delivered = 0;
     uint64_t failures = 0;
 
+    // The DualSense speaker: what the "PadSpeaker" bus plays (muted on the TV) goes out of the pad.
+    static void speaker_main(void *userdata);
+    Thread speaker_thread;
+    Ref<AudioEffectCapture> speaker_capture;
+    int speaker_handle = -1;
+    // The microphone (the pad's, or a headset on it), for AudioStreamMicrophone.
+    static void mic_main(void *userdata);
+    Thread mic_thread;
+    SafeFlag mic_running;
+    int mic_handle = -1;
+    int mic_rate = 16000;
+
 public:
     const char *get_name() const override { return "PS5 AudioOut"; }
     Error init() override;
@@ -34,5 +47,10 @@ public:
     void lock() override { mutex.lock(); }
     void unlock() override { mutex.unlock(); }
     void finish() override;
+    // Called once the project's bus layout is loaded (OS_PS5::run).
+    void setup_pad_speaker(int p_user);
+    Error input_start() override;
+    Error input_stop() override;
+    int get_input_mix_rate() const override { return mic_rate; }
     ~AudioDriverPS5() override { finish(); }
 };
