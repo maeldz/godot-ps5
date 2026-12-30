@@ -144,10 +144,9 @@ bool open_context(int w,int h){
     }
     // Distinct static boot color, shown BEFORE the Godot renderer runs.
     glViewport(0,0,display.width(),display.height());
-    glClearColor(0.03f,0.12f,0.39f,1.0f);
+    glClearColor(0.0f,0.0f,0.0f,1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     if(glGetError()!=GL_NO_ERROR||!display.swap()){record("BOOT_SWAP_FAILED");return false;}
-    hui::sys::hide_splash_screen();
     record("BOOT_FRAME_PRESENTED");
     return true;
 }
@@ -159,6 +158,9 @@ bool present(){
     if(!display.swap()){
         record("EGL_SWAP_FAILED",int(display.last_error()));return false;
     }
+    // Keep the system splash (sce_sys/pic1) up until the first frame Godot presents.
+    static bool splash_hidden=false;
+    if(!splash_hidden){splash_hidden=true;hui::sys::hide_splash_screen();record("SPLASH_HIDDEN");}
     const double after=ps5_now_ms();
     const double swap_ms=std::max(0.0,after-before);
     ++frames;
