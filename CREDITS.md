@@ -33,8 +33,8 @@ from the people and projects below. Thank you.
 
 ## This repository
 
-- The commits on `port/` after the import, the build script, tools, `addons/ps5_keyboard` and `samples/hello-3d`: maeldz, written with
-  Claude (Anthropic), while bringing Rage Machines to the PS5.
+- The commits on `port/` after the import, the build script, tools, `addons/ps5_keyboard` and `samples/hello-3d`: maeldz,
+  while bringing Rage Machines to the PS5.
 - Rage Machines screenshots: © maeldz.
 
 ## Licences
