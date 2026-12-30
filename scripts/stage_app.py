@@ -48,6 +48,8 @@ flags = [l for l in base if l.startswith(('APP_DEFINITIONS :=', 'APP_INCLUDE_PAT
                                           'APP_WRAP_SYMBOLS :='))]
 assert len(flags) == 4
 flags = [l + ' .deps/native/ps5-payload-sdk/target/lib/libSceAudioOut.so' if l.startswith('APP_IMPORT_STUBS :=')
+         # engine threads get a bigger stack than the console's default (port/engine/platform/ps5/threads_ps5.cpp)
+         else l + ' pthread_create' if l.startswith('APP_WRAP_SYMBOLS :=')
          else l for l in flags]
 make = make.replace('APP_STATIC_ARCHIVES := ', 'APP_STATIC_ARCHIVES := .deps/ps5-opengl/libps5opengl-group.a ', 1)
 (app / 'GNUmakefile').write_text('\n'.join(flags) + '\n' + make)

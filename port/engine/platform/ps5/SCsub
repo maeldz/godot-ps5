@@ -5,7 +5,7 @@ Import("env")
 # Stable runtime remains headless; opt in to the native DisplayServer ABI
 # probe only for the isolated cross-compile, never the regular PS5 title.
 import os
-sources = ["os_ps5.cpp", "godot_ps5.cpp", "file_access_ps5.cpp", "pad_ps5.cpp", "compat.cpp", "ps5_native.cpp"]
+sources = ["os_ps5.cpp", "godot_ps5.cpp", "file_access_ps5.cpp", "pad_ps5.cpp", "compat.cpp", "ps5_native.cpp", "threads_ps5.cpp"]
 if os.environ.get("GODOT_PS5_AUDIOOUT") == "1":
     sources.append("audio_driver_ps5.cpp")
 if os.environ.get("GODOT_PS5_DISPLAY_EXPERIMENT") == "1":

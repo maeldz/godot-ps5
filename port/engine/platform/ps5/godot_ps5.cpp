@@ -27,7 +27,10 @@ static bool m18_dummy_audio_requested() {
 }
 #endif
 
+extern "C" void godot_ps5_install_crash_handler();
+
 extern "C" int godot_ps5_run_pack(const char *requested) {
+    godot_ps5_install_crash_handler();
     const std::string pack = godot_ps5::choose_pack(requested);
     if (pack.empty()) {
         std::fprintf(stderr, "[GodotPS5] No valid standalone Godot 4 pack found.\n");
