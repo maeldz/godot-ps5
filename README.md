@@ -18,16 +18,17 @@ on a PS5.
 
 [PS5_Godot](https://github.com/Yahballon/PS5_Godot) by YAHBALLON brought Godot 4.7.2 to the PS5 (GLES3 /
 Compatibility renderer on the community PS5 OpenGL stack). Its release build is 2D only (`disable_3d`, no
-modules beyond GDScript and text). This repository builds the same engine, from the same pinned sources
-and toolchain, with:
+modules beyond GDScript and text). This repository carries that platform port in [`port/`](port) (imported
+from [tmp_lap](https://github.com/Yahballon/tmp_lap) at the M26 commit, the source of PS5_Godot v0.2.10;
+our changes are ordinary commits on top) and builds it with the same toolchain, adding:
 
 - **Module set `game`**: 2D and 3D, Godot Physics 2D and 3D, Vorbis/Ogg, WebP, RegEx, WebSocket + mbedTLS,
-  noise, FreeType ([patches/0002](patches/0002-module-set-game-and-release-target.patch)). Every module in
+  noise, FreeType (`GODOT_MODULE_SET=game` in [build-engine.sh](port/scripts/build-engine.sh)). Every module in
   it is built and run on PS5 hardware.
 - **Release engine** (`template_release`, no engine debug checks) by default. `GODOT_TARGET=template_debug`
   builds the debug engine.
 - **Clean boot**: the system splash (your `pic1`) stays up until Godot's first frame, and the boot frame is
-  black instead of the port's blue test colour ([patches/0001](patches/0001-black-boot-frame-and-splash-until-first-present.patch)).
+  black instead of the port's blue test colour ([gles3_canvas_main.cpp](port/native/gles3_canvas_main.cpp)).
 - **Game apps**: `BUNDLED_PCK=MyGame.pck` builds an app that runs `/app0/assets/godot/MyGame.pck` with your
   own title id and name, instead of the runtime that reads `/data/GodotPS5/launch.txt`.
 - **Tools**: a raw exFAT image for ShadowMount+, PS5 home-screen art (icon, background, splash as BC7
@@ -87,12 +88,11 @@ The app is in `out/<TITLE_ID>.zip`. `TITLE_ID` is `PPSA` and 5 digits, and `CONT
 
 What `build.sh` does:
 
-1. fetches [tmp_lap](https://github.com/Yahballon/tmp_lap) at the M26 commit (the source of PS5_Godot
-   v0.2.10), [PS5-DevBridge](https://github.com/Yahballon/PS5-DevBridge) and Godot `4.7.2-stable`;
-2. applies `patches/`;
-3. sets up the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) and the PS5 OpenGL SDK through the
+1. fetches [PS5-DevBridge](https://github.com/Yahballon/PS5-DevBridge) at a pinned commit and upstream Godot
+   `4.7.2-stable` (unmodified: everything PS5-specific is in `port/`);
+2. sets up the [PS5 payload SDK](https://github.com/ps5-payload-dev/sdk) and the PS5 OpenGL SDK through the
    port's own scripts;
-4. builds the engine archives, stages the app and links and signs it.
+3. builds `port/` against Godot: the engine archives, stages the app and links and signs it.
 
 > The PS5 OpenGL SDK is fetched at build time from an archival mirror
 > ([KernelForgeLabs/ps5-opengl-sdk-mirror](https://github.com/KernelForgeLabs/ps5-opengl-sdk-mirror)), because
@@ -141,6 +141,6 @@ ProsperoMgr (notmaj0r) are the console-side tools.
 ## License
 
 GPL-3.0-or-later (see [LICENSE](LICENSE)), as are the port and DevBridge it builds on. Upstream files keep
-their own SPDX notices (Godot is MIT). The patches change files under their original licences: the GPL
-runtime entry and the build script. The addon, sample and tools here carry MIT headers, so you can copy
+their own SPDX notices (Godot is MIT); `port/` keeps its own LICENSE (MIT) and its GPL-3.0 files keep
+their SPDX headers. The addon, sample and tools here carry MIT headers, so you can copy
 them into any project.

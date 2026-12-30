@@ -1,6 +1,6 @@
 # Credits
 
-This repository is a thin layer: patches, a build script, tools and a sample. Almost all of the work is
+The PS5 platform port in `port/` is YAHBALLON's, and almost all of the rest of the work is
 from the people and projects below. Thank you.
 
 ## Engine and port
@@ -10,8 +10,8 @@ from the people and projects below. Thank you.
 - **YAHBALLON**:
   - [PS5_Godot](https://github.com/Yahballon/PS5_Godot): Godot 4.7.2 on PS5 (GLES3 / Compatibility), the
     port this builds on;
-  - [tmp_lap](https://github.com/Yahballon/tmp_lap): the port's sources and its CI build (M26, commit
-    `39edf0e`), which `build.sh` reproduces;
+  - [tmp_lap](https://github.com/Yahballon/tmp_lap): the port's sources, imported unchanged into `port/`
+    from `homebrew/godot-ps5` at the M26 commit `39edf0e`, and its CI build, which `build.sh` follows;
   - [PS5-DevBridge](https://github.com/Yahballon/PS5-DevBridge): the app template, packaging and signing
     (commit `ce6178e`).
 - **BlackBearReloaded**: JB-STORE-ProsperoUI (native build tooling, graphics platform, runtime), from which
@@ -33,7 +33,7 @@ from the people and projects below. Thank you.
 
 ## This repository
 
-- Patches, build script, tools, `addons/ps5_keyboard` and `samples/hello-3d`: maeldz, written with
+- The commits on `port/` after the import, the build script, tools, `addons/ps5_keyboard` and `samples/hello-3d`: maeldz, written with
   Claude (Anthropic), while bringing Rage Machines to the PS5.
 - Rage Machines screenshots: © maeldz.
 

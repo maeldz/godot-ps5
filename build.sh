@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Godot 4.7.2 for PS5 homebrew. Runs inside the container (see run.sh).
 #
-# Reproduces the native-ps5-build job of Yahballon/tmp_lap (the engine of PS5_Godot v0.2.10) at pinned
-# commits, applies patches/ and builds the module set "game" (2D and 3D, both physics engines, Vorbis/Ogg, WebP, regex,
+# Builds the platform port in port/ (imported from Yahballon/tmp_lap, the engine of PS5_Godot v0.2.10)
+# against upstream Godot, with the module set "game" (2D and 3D, both physics engines, Vorbis/Ogg, WebP, regex,
 # WebSocket + mbedTLS, noise). Output: out/<TITLE_ID>.zip, an app folder for /data/homebrew.
 set -euo pipefail
 W=/work
 REPO=/repo
-TMP_LAP_URL=https://github.com/Yahballon/tmp_lap.git
-TMP_LAP_COMMIT=39edf0e42adbfa367cb08a22f3eed8c19030a769      # M26, the source of PS5_Godot v0.2.10
 DEVBRIDGE_URL=https://github.com/Yahballon/PS5-DevBridge.git
 DEVBRIDGE_COMMIT=ce6178ed7b7668a4686e5368971ca567b33d394b
 GODOT_TAG=4.7.2-stable
@@ -34,7 +32,6 @@ fetch() {   # fetch <dir> <url> <commit>: shallow checkout of one commit
 }
 
 step "sources"
-fetch $W/tmp_lap $TMP_LAP_URL $TMP_LAP_COMMIT
 fetch $W/devbridge-src $DEVBRIDGE_URL $DEVBRIDGE_COMMIT
 if [[ ! -f $W/godot/SConstruct ]]; then
   git clone -q --depth=1 --branch $GODOT_TAG https://github.com/godotengine/godot.git $W/godot
@@ -46,13 +43,8 @@ if [[ ! -d $W/devbridge/templates ]]; then
     $W/devbridge/templates/simple-calc/tools/setup-native-dependencies.sh
 fi
 
-step "patches"
-git -C $W/tmp_lap checkout -q -- .
-for p in $REPO/patches/*.patch; do
-  git -C $W/tmp_lap apply --whitespace=nowarn "$p"
-  echo "applied $(basename "$p")"
-done
-rsync -a --delete $W/tmp_lap/homebrew/godot-ps5/ $W/godot-ps5/
+step "port"
+rsync -a --delete $REPO/port/ $W/godot-ps5/
 if [[ -n $BUNDLED_PCK ]]; then
   # Game app: run the bundled pack, ignore /data/GodotPS5/launch.txt.
   python3 - "$BUNDLED_PCK" <<'PY'
