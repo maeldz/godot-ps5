@@ -8,6 +8,10 @@
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_event.h"
+#include "core/os/os.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/gui/control.h"
 #include "servers/rendering/dummy/rasterizer_dummy.h"
 #ifdef GODOT_PS5_NATIVE_GLES3
 #include "drivers/gles3/rasterizer_gles3.h"
@@ -97,6 +101,10 @@ bool DisplayServerPS5::has_feature(DisplayServerEnums::Feature p_feature) const 
 void DisplayServerPS5::virtual_keyboard_show(const String &p_existing_text, const Rect2 &p_screen_rect,
         DisplayServerEnums::VirtualKeyboardType p_type, int p_max_length, int p_cursor_start, int p_cursor_end) {
     if (ime.is_open()) return; // LineEdit asks again when its text changes
+    // ...including when we type the dialog's result into it: don't open the dialog again for that.
+    const uint64_t since_close = ime_closed_msec ? OS::get_singleton()->get_ticks_msec() - ime_closed_msec : 0;
+    std::fprintf(stderr, "[GodotPS5] IME_SHOW since_close=%llu\n", (unsigned long long)since_close);
+    if (ime_closed_msec && since_close < 1000) return;
     using T = ps5_native::Ime::Type;
     T type = T::TEXT;
     switch (p_type) {
@@ -145,13 +153,21 @@ void DisplayServerPS5::type_text(const String &p_text) {
 void DisplayServerPS5::process_events() {
     switch (ime.poll()) {
         case ps5_native::Ime::ACCEPTED:
+            ime_closed_msec = OS::get_singleton()->get_ticks_msec();
             type_text(ime.text());
             // Done on a one-line field submits it, as Enter on a phone keyboard does.
             if (!ime_multiline) send_key(Key::ENTER, 0);
             break;
-        case ps5_native::Ime::CANCELED:
-            send_key(Key::ESCAPE, 0); // leaves the field unchanged and stops editing
+        case ps5_native::Ime::CANCELED: {
+            ime_closed_msec = OS::get_singleton()->get_ticks_msec();
+            // Leave the field unchanged and stop editing it. Not with a fake Escape: games bind Escape to
+            // their own things (a pause menu).
+            SceneTree *tree = SceneTree::get_singleton();
+            Control *focus = tree && tree->get_root() ? tree->get_root()->gui_get_focus_owner() : nullptr;
+            if (focus && focus->has_method("unedit")) focus->call("unedit");
+            else send_key(Key::ESCAPE, 0);
             break;
+        }
         default:
             break;
     }

@@ -71,6 +71,10 @@ static func has_system_keyboard() -> bool:
 func open(field: LineEdit) -> void:
 	field.grab_focus()
 	if has_system_keyboard():
+		# Focus alone already puts the field in editing mode (without the keyboard: show-on-focus is off),
+		# and edit() does nothing on a field that is editing: stop and start again, which shows it.
+		if field.is_editing():
+			field.unedit()
 		field.edit() # the engine opens the system keyboard
 		if has_system_keyboard():
 			return
