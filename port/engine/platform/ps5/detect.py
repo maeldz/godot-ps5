@@ -61,6 +61,9 @@ def configure(env):
         env.Append(CPPDEFINES=["GODOT_PS5_SCENE_PREVIEW"])
     if os.environ.get("GODOT_PS5_AUDIOOUT") == "1":
         env.Append(CPPDEFINES=["GODOT_PS5_AUDIOOUT"])
+    if os.environ.get("GODOT_PS5_GAME_APP") == "1":
+        # Built for one game: user:// is the app's own folder, not one per project.
+        env.Append(CPPDEFINES=["GODOT_PS5_GAME_APP"])
     if os.environ.get("GODOT_PS5_NATIVE_GLES3") == "1":
         if os.environ.get("GODOT_PS5_DISPLAY_EXPERIMENT") != "1" or os.environ.get("GODOT_PS5_GLES3_ARCHIVES") != "1":
             print_error("PS5 native GLES3 requires GLES3 archives + DisplayServer opt-in")

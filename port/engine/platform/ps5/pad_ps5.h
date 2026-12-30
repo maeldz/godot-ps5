@@ -46,7 +46,14 @@ struct RawReport {
     float orientation[4];   // quaternion x, y, z, w
     float acceleration[3];  // in g
     float angular_velocity[3]; // rad/s
-    uint8_t touch[24];
+    // ScePadTouchData: number of fingers, then up to two touches (x, y, id).
+    uint8_t touch_count;
+    uint8_t touch_reserved[7];
+    struct Touch {
+        uint16_t x, y;
+        uint8_t id;
+        uint8_t reserved[3];
+    } touches[2];
     int32_t connected;
     uint64_t timestamp_us;
     uint8_t extension[16];
@@ -58,6 +65,15 @@ static_assert(offsetof(RawReport, connected) == 0x4c, "PS5 pad status alignment 
 static_assert(offsetof(RawReport, timestamp_us) == 0x50, "PS5 pad timestamp ABI mismatch");
 static_assert(offsetof(RawReport, acceleration) == 0x1c, "PS5 pad motion ABI mismatch");
 static_assert(offsetof(RawReport, angular_velocity) == 0x28, "PS5 pad motion ABI mismatch");
+static_assert(offsetof(RawReport, touches) == 0x3c, "PS5 pad touch ABI mismatch");
+
+// The DualSense touchpad reports 1920 x 1080 (x 0-1919, y 0-1079).
+constexpr float kTouchpadWidth = 1920.0f;
+constexpr float kTouchpadHeight = 1080.0f;
+struct TouchPoint {
+    int id = 0;
+    float x = 0.0f, y = 0.0f; // 0-1 across the pad
+};
 
 class Features;
 
@@ -84,5 +100,13 @@ public:
     // Called by Input through Features.
     void set_light(uint8_t r, uint8_t g, uint8_t b);
     void set_motion_enabled(bool enable);
+    // Adaptive trigger effect: trigger 0 = L2, 1 = R2; mode and the 48 parameter bytes of
+    // ScePadTriggerEffectCommand. Returns the scePadSetTriggerEffect status (-1 without a pad).
+    int set_trigger_effect(int trigger, int mode, const uint8_t *data, int size);
+    int user() const { return initial_user; }
+    // Fingers on the touchpad in the last report (0 to 2).
+    int touch_count = 0;
+    TouchPoint touches[2];
+    static Bridge *active();
 };
 } // namespace ps5_pad

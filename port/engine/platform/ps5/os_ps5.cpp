@@ -89,7 +89,11 @@ String OS_PS5::get_config_path() const { return "/data/GodotPS5/config"; }
 String OS_PS5::get_data_path() const { return "/data/GodotPS5"; }
 String OS_PS5::get_cache_path() const { return "/data/GodotPS5/cache"; }
 String OS_PS5::get_user_data_dir(const String &user) const {
+#ifdef GODOT_PS5_GAME_APP
+    return "/data/GodotPS5/userdata"; // build.sh puts this app's own folder here
+#else
     return String("/data/GodotPS5/userdata").path_join(user.validate_filename());
+#endif
 }
 #ifdef GODOT_PS5_NATIVE_GLES3
 void OS_PS5::delay_usec(uint32_t p_usec) const {

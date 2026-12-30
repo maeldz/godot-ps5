@@ -6,7 +6,9 @@ extends SceneTree
 ##   pic1.dds   3840x2160 BC7: the system splash, shown until the game's first frame (logo on black)
 ## plus 1920x1080 PNG copies of pic0 / pic1.
 ##
-##   godot --headless --script tools/make_home_art.gd -- <out dir> <icon.png> <background.png> <logo.png> [#icon_bg]
+##   godot --headless --script tools/make_home_art.gd -- <out dir> <icon> <background> <logo> [#icon_bg]
+## Images are PNG, JPG, WebP or SVG (rendered at the size it is used at); the background can also be
+## a colour such as "#478cbf".
 
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
@@ -16,7 +18,7 @@ func _init() -> void:
 		return
 	var out: String = a[0]
 	DirAccess.make_dir_recursive_absolute(out)
-	var icon := Image.load_from_file(a[1])
+	var icon := _load(a[1], 440)
 	var tile := Image.create(512, 512, false, Image.FORMAT_RGBA8)
 	tile.fill(Color(a[4]) if a.size() > 4 else Color("#0b0d10"))
 	var k := 440.0 / maxf(icon.get_width(), icon.get_height())
@@ -25,8 +27,8 @@ func _init() -> void:
 	tile.blend_rect(icon, Rect2i(Vector2i.ZERO, icon.get_size()), (Vector2i(512, 512) - icon.get_size()) / 2)
 	tile.convert(Image.FORMAT_RGB8)
 	tile.save_png(out.path_join("icon0.png"))
-	_save(_cover(Image.load_from_file(a[2]), Vector2i(3840, 2160)), out, "pic0")
-	var logo := Image.load_from_file(a[3])
+	_save(_cover(_background(a[2]), Vector2i(3840, 2160)), out, "pic0")
+	var logo := _load(a[3], 1500)
 	var pic1 := Image.create(3840, 2160, false, Image.FORMAT_RGBA8)
 	pic1.fill(Color.BLACK)
 	var lw := 1500
@@ -36,6 +38,26 @@ func _init() -> void:
 	_save(pic1, out, "pic1")
 	print("home art in ", out)
 	quit()
+
+
+## An image; an SVG is rendered so that its larger side is `size` pixels.
+func _load(path: String, size: int) -> Image:
+	if path.get_extension().to_lower() != "svg":
+		return Image.load_from_file(path)
+	var svg := FileAccess.get_file_as_bytes(path)
+	var probe := Image.new()
+	probe.load_svg_from_buffer(svg, 1.0)
+	var img := Image.new()
+	img.load_svg_from_buffer(svg, size / float(maxi(probe.get_width(), probe.get_height())))
+	return img
+
+
+func _background(arg: String) -> Image:
+	if arg.begins_with("#"):
+		var img := Image.create(16, 9, false, Image.FORMAT_RGBA8)
+		img.fill(Color(arg))
+		return img
+	return _load(arg, 3840)
 
 
 func _cover(img: Image, size: Vector2i) -> Image:

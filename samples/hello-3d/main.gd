@@ -3,7 +3,8 @@ extends Node3D
 ## Godot PS5 sample: a lit floor, a robot you drive with the left stick, crates with real physics,
 ## a sound made in code, the DualSense (rumble, light bar, gyro), the system keyboard and a toast.
 ##   left stick move   right stick turn the camera   cross drop a crate (rumble, light bar)
-##   square beep   triangle steer the camera with the gyro
+##   square beep   triangle steer the camera with the gyro   L1 save data probe
+##   R2 a gun trigger (adaptive): pull it through to drop a crate   L2 resistance that grows
 ##   OPTIONS name panel (D-pad to the field, cross opens the keyboard; Done sends a system toast)
 
 const SPEED := 6.0
@@ -19,6 +20,8 @@ var _beep: AudioStreamPlayer
 var _yaw := 0.0
 var _gyro := false
 var _probe := ""
+var _triggers_set := false
+var _r2_down := false
 var _ps5: Object = Engine.get_singleton("PS5") if Engine.has_singleton("PS5") else null
 
 
@@ -185,7 +188,20 @@ func _drop_crate() -> void:
 		_crates.pop_front().queue_free()
 
 
+func _set_triggers() -> void:
+	# Once the pad is up: the system resets the effects when the pad reconnects.
+	if _triggers_set or not _ps5 or Input.get_connected_joypads().is_empty():
+		return
+	_triggers_set = _ps5.trigger_weapon(_ps5.TRIGGER_R2, 4, 6, 8)
+	_ps5.trigger_slope(_ps5.TRIGGER_L2, 1, 9, 1, 8)
+
+
 func _physics_process(delta: float) -> void:
+	_set_triggers()
+	var r2 := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.9
+	if r2 and not _r2_down and not _panel.visible:
+		_drop_crate()
+	_r2_down = r2
 	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
 	var look := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
 	if _panel.visible:

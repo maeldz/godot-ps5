@@ -19,7 +19,25 @@ int scePadSetVibration(int handle, const uint8_t *large_small);
 int scePadSetLightBar(int handle, const uint8_t *rgb_reserved);
 int scePadResetLightBar(int handle);
 int scePadSetMotionSensorState(int handle, bool enable);
+int scePadSetTriggerEffect(int handle, const void *param);
 }
+
+namespace {
+// ScePadTriggerEffectCommand / ScePadTriggerEffectParam (the layout Steamworks' isteamdualsense.h
+// mirrors): a 4-byte mode, 4 bytes of padding, 48 bytes of parameters; two commands, L2 then R2.
+struct TriggerCommand {
+    int32_t mode;
+    uint8_t padding[4];
+    uint8_t data[48];
+};
+struct TriggerParam {
+    uint8_t trigger_mask; // 0x01 L2, 0x02 R2
+    uint8_t padding[7];
+    TriggerCommand command[2];
+};
+static_assert(sizeof(TriggerParam) == 120, "ScePadTriggerEffectParam ABI");
+ps5_pad::Bridge *active_bridge = nullptr;
+} // namespace
 
 namespace ps5_pad {
 // The classic two-motor rumble (the other mode is the DualSense's haptics).
@@ -74,7 +92,21 @@ void Bridge::set_motion_enabled(bool enable) {
     if (handle >= 0) scePadSetMotionSensorState(handle, enable);
 }
 
+Bridge *Bridge::active() { return active_bridge; }
+
+int Bridge::set_trigger_effect(int trigger, int mode, const uint8_t *data, int size) {
+    if (handle < 0 || trigger < 0 || trigger > 1) return -1;
+    TriggerParam param{};
+    param.trigger_mask = uint8_t(1u << trigger);
+    param.command[trigger].mode = mode;
+    if (data && size > 0) std::memcpy(param.command[trigger].data, data, size < 48 ? size_t(size) : 48u);
+    const int rc = scePadSetTriggerEffect(handle, &param);
+    if (rc != 0) std::fprintf(stderr, "[GodotPS5 PAD] TRIGGER_EFFECT trigger=%d mode=%d status=0x%08x\n", trigger, mode, unsigned(rc));
+    return rc;
+}
+
 void Bridge::initialize() {
+    active_bridge = this;
     // Godot constructs its Input singleton before calling initialize_joypads.
     if (!Input::get_singleton()) return;
     const int user_init = sceUserServiceInitialize(nullptr);
@@ -173,6 +205,14 @@ void Bridge::poll() {
                 input->joy_axis(0, static_cast<JoyAxis>(a), axes[a]);
             }
         }
+        if (i == count - 1) {
+            touch_count = raw.touch_count > 2 ? 2 : raw.touch_count;
+            for (int t = 0; t < touch_count; ++t) {
+                touches[t].id = raw.touches[t].id;
+                touches[t].x = CLAMP(raw.touches[t].x / (kTouchpadWidth - 1.0f), 0.0f, 1.0f);
+                touches[t].y = CLAMP(raw.touches[t].y / (kTouchpadHeight - 1.0f), 0.0f, 1.0f);
+            }
+        }
         if (motion_enabled && i == count - 1) {
             // Same convention as Godot's SDL driver: accelerometer in m/s^2 with gravity
             // reported as a positive reaction, gyroscope in rad/s.
@@ -191,6 +231,8 @@ void Bridge::shutdown() {
     connected = false;
     if (handle >= 0) {
         apply_vibration(0, 0);
+        set_trigger_effect(0, 0, nullptr, 0);
+        set_trigger_effect(1, 0, nullptr, 0);
         scePadResetLightBar(handle);
         scePadClose(handle);
         handle = -1;

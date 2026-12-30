@@ -45,8 +45,21 @@ fi
 
 step "port"
 rsync -a --delete $REPO/port/ $W/godot-ps5/
+# A game app keeps its files (logs, user://, config) in /data/<TITLE_ID>; the runtime app keeps the
+# shared /data/GodotPS5, where it also finds the packs it runs.
+DATA_ROOT=/data/GodotPS5
+GAME_APP=0
 if [[ -n $BUNDLED_PCK ]]; then
-  # Game app: run the bundled pack, ignore /data/GodotPS5/launch.txt.
+  DATA_ROOT=/data/$TITLE_ID
+  GAME_APP=1
+  grep -rlF /data/GodotPS5 $W/godot-ps5/engine $W/godot-ps5/native $W/godot-ps5/scripts \
+    | xargs sed -i "s|/data/GodotPS5|$DATA_ROOT|g"
+fi
+echo "data folder $DATA_ROOT"
+# The engine patches write that folder into Godot's own sources: start them from a clean tree.
+git -C $W/godot checkout -q -- .
+if [[ -n $BUNDLED_PCK ]]; then
+  # Game app: run the bundled pack, ignore launch.txt.
   python3 - "$BUNDLED_PCK" <<'PY'
 import sys
 from pathlib import Path
@@ -73,7 +86,7 @@ step "engine ($GODOT_TARGET, scons -j$JOBS)"
 env GODOT_TARGET=$GODOT_TARGET GODOT_SOURCE=$W/godot PS5_PAYLOAD_SDK=$SDK PS5_CLANG=clang-18 BUILD_JOBS=$JOBS \
     GODOT_MODULE_SET=game GODOT_PS5_GLES3_ARCHIVES=1 GODOT_PS5_DISPLAY_EXPERIMENT=1 GODOT_PS5_NATIVE_GLES3=1 \
     GODOT_PS5_M17_PHASE_PROFILE=1 GODOT_PS5_M24_RENDER_STAGES=1 GODOT_PS5_M25_VIEWPORT_STAGES=1 \
-    GODOT_PS5_AUDIOOUT=1 \
+    GODOT_PS5_AUDIOOUT=1 GODOT_PS5_GAME_APP=$GAME_APP \
     bash $W/godot-ps5/scripts/build-engine.sh
 # package_static_engine.py takes every *ps5.*.a under bin/: keep only this target's archives there.
 mkdir -p $W/stash-$OTHER_TARGET

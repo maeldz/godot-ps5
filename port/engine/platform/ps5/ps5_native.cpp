@@ -196,6 +196,10 @@ void Ime::close() {
 extern "C" {
 int sceKernelLoadStartModule(const char *path, size_t argc, const void *argv, uint32_t flags, void *opt, int *res);
 int sceKernelDlsym(int handle, const char *symbol, void **address);
+int sceKernelGetModuleList(int *handles, size_t count, size_t *actual);
+int sceKernelGetModuleInfo(int handle, void *info);
+int sceSysmoduleLoadModuleInternal(uint32_t id);
+int sceSysmoduleGetModuleHandleInternal(uint32_t id, int *handle);
 }
 
 namespace {
@@ -244,20 +248,69 @@ struct ProbeLog {
 };
 } // namespace
 
+namespace {
+struct ModuleInfo {   // SceKernelModuleInfo, 352 bytes
+    uint64_t size;
+    char name[256];
+    uint8_t rest[88];
+};
+static_assert(sizeof(ModuleInfo) == 352, "SceKernelModuleInfo ABI");
+
+// Loads a system module by its internal id and returns its handle (by id, or by name in the list of
+// loaded modules), or -1.
+int load_internal_module(ProbeLog &log, uint32_t id, const char *name) {
+    const int rc = sceSysmoduleLoadModuleInternal(id);
+    int handle = -1;
+    const int hrc = sceSysmoduleGetModuleHandleInternal(id, &handle);
+    log.line("module %s id=0x%08x load=0x%08x handle_rc=0x%08x handle=0x%08x", name, id, unsigned(rc), unsigned(hrc), unsigned(handle));
+    if (hrc == 0 && handle > 0) return handle;
+    int handles[256];
+    size_t count = 0;
+    if (sceKernelGetModuleList(handles, 256, &count) != 0) return -1;
+    for (size_t i = 0; i < count; ++i) {
+        ModuleInfo info{};
+        info.size = sizeof(info);
+        if (sceKernelGetModuleInfo(handles[i], &info) != 0) continue;
+        if (std::strstr(info.name, name)) {
+            log.line("  found %s handle=0x%08x", info.name, unsigned(handles[i]));
+            return handles[i];
+        }
+    }
+    return -1;
+}
+
+void list_modules(ProbeLog &log) {
+    int handles[256];
+    size_t count = 0;
+    const int rc = sceKernelGetModuleList(handles, 256, &count);
+    String names;
+    for (size_t i = 0; i < count; ++i) {
+        ModuleInfo info{};
+        info.size = sizeof(info);
+        if (sceKernelGetModuleInfo(handles[i], &info) == 0) names += String::utf8(info.name) + " ";
+    }
+    log.line("modules rc=0x%08x count=%d: %s", unsigned(rc), int(count), names.utf8().get_data());
+}
+} // namespace
+
 namespace ps5_native {
 
 String savedata_probe() {
     ProbeLog log;
     log.line("---- probe user=%d", initial_user());
-    const char *libs[] = { "/system/common/lib/libSceSaveData.sprx", "/system/common/lib/libSceSaveData.native.sprx" };
+    list_modules(log);
+    int handles[2] = { load_internal_module(log, 0x8000000Fu, "libSceSaveData"), -1 };
+    // The microphone, for later: libSceAudioIn.
+    const int audio_in = load_internal_module(log, 0x80000002u, "libSceAudioIn");
+    for (const char *n : { "sceAudioInOpen", "sceAudioInInput", "sceAudioInClose" }) {
+        void *addr = nullptr;
+        if (audio_in > 0) sceKernelDlsym(audio_in, n, &addr);
+        log.line("  %s %s", n, addr ? "found" : "-");
+    }
     const char *names[] = { "sceSaveDataInitialize", "sceSaveDataInitialize2", "sceSaveDataInitialize3",
         "sceSaveDataMount", "sceSaveDataMount2", "sceSaveDataMount3", "sceSaveDataMount5",
         "sceSaveDataUmount", "sceSaveDataUmount2", "sceSaveDataDelete", "sceSaveDataGetMountInfo" };
-    int handles[2] = { -1, -1 };
-    for (int l = 0; l < 2; ++l) {
-        int res = 0;
-        handles[l] = sceKernelLoadStartModule(libs[l], 0, nullptr, 0, nullptr, &res);
-        log.line("load %s handle=0x%08x res=0x%08x", libs[l], unsigned(handles[l]), unsigned(res));
+    for (int l = 0; l < 1; ++l) {
         if (handles[l] < 0) continue;
         for (const char *n : names) {
             void *addr = nullptr;

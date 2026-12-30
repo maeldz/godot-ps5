@@ -76,8 +76,9 @@ if ps5:
     ps5.notify("Saved")          # a system toast
 ```
 
-Saves use `user://`, which is `/data/GodotPS5/userdata/<project name>/` on the console: plain files that
-stay between runs. Native system save data (`sceSaveData`) and trophies are not available to homebrew:
+Saves use `user://`: plain files that stay between runs. A game app keeps all its files in its own
+folder, `/data/<TITLE_ID>/` (`user://` is `/data/<TITLE_ID>/userdata/`, the logs are next to it); the
+runtime app keeps the shared `/data/GodotPS5/`, with `user://` in `userdata/<project name>/`. Native system save data (`sceSaveData`) and trophies are not available to homebrew:
 trophies need a trophy pack signed by Sony.
 
 ## Roadmap
@@ -144,8 +145,9 @@ mounts and registers:
 
 ```sh
 unzip out/PPSA90001.zip -d build/app
-godot --headless --script tools/make_home_art.gd -- build/app/sce_sys icon.png background.png logo.png
-tools/make_exfat_image.sh build/app MyGame.pck build/MyGame.exfat
+# icon, background (an image or a colour) and splash logo: PNG, JPG, WebP or SVG
+godot --headless --script tools/make_home_art.gd -- build/app/PPSA90001/sce_sys icon.svg "#202830" logo.svg
+tools/make_exfat_image.sh build/app/PPSA90001 MyGame.pck build/MyGame.exfat
 python3 tools/prospero_upload.py <console-ip> build/MyGame.exfat /data/homebrew/MyGame.exfat
 ```
 
